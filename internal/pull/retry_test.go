@@ -40,7 +40,8 @@ func TestTheLastSourceIsRetriedUntilThePullTimeout(t *testing.T) {
 
 	_, err := Shared(context.Background(), m, hubImage, 9*time.Minute, officialSources...)
 
-	require.ErrorIs(t, err, context.DeadlineExceeded, "the last source is tried until the pull timeout")
+	var timedOut *TimeoutError
+	require.ErrorAs(t, err, &timedOut, "the last source is tried until the pull timeout")
 	assert.ErrorIs(t, err, dockerclient.ErrRateLimited, "and the error names its refusal")
 	assert.Greater(t, countRef(pulledRefs(m), secondImage), shortAttempts, "the last source is tried for longer than one with another after it")
 	require.NotEmpty(t, *waits, "the last source is waited on")
@@ -56,7 +57,8 @@ func TestALimitStillRefusingAtThePullTimeoutIsRemembered(t *testing.T) {
 	m := bySource(t, map[string]error{"docker.io/": rateLimited, "public.ecr.aws/": rateLimited, "mirror.example/": rateLimited})
 	recordWaits(t, 9*time.Minute)
 	_, err := Shared(context.Background(), m, hubImage, 9*time.Minute, officialSources...)
-	require.ErrorIs(t, err, context.DeadlineExceeded, "the limit refused until the pull timeout")
+	var timedOut *TimeoutError
+	require.ErrorAs(t, err, &timedOut, "the limit refused until the pull timeout")
 	asked := len(pulledRefs(m))
 
 	_, err = Shared(context.Background(), m, hubImage, time.Minute, officialSources...)

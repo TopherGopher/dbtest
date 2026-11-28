@@ -30,6 +30,7 @@ type sharedPull struct {
 	err      error
 	timedOut bool          // set when the starting caller's pull timeout ended the pull
 	timeout  time.Duration // that pull timeout
+	deadline time.Time     // when that pull timeout ends the pull
 	waiters  int           // guarded by pulls
 	image    string        // the reference asked for
 	sources  []string      // where to pull it from, in order
@@ -108,11 +109,15 @@ func join(ctx context.Context, docker dockerclient.Client, key pullKey, timeout 
 // context, so the caller can leave without failing others waiting on it.
 func startPull(ctx context.Context, docker dockerclient.Client, key pullKey, timeout time.Duration, from ...string) *sharedPull {
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
-	p := &sharedPull{cancel: cancel, done: make(chan struct{}), timeout: timeout, pause: pullWait, image: key.image, sources: from}
+	deadline, _ := bounded.Deadline()
+	p := &sharedPull{cancel: cancel, done: make(chan struct{}), timeout: timeout, deadline: deadline,
+		pause: pullWait, image: key.image, sources: from}
 	go func() {
 		defer cancel()
 		p.ref, p.err = p.fetch(bounded, docker, key.host)
-		p.timedOut = p.err != nil && errors.Is(bounded.Err(), context.DeadlineExceeded)
+		// The final wait can end a moment before the context's deadline
+		// passes, so the error itself also says whether time ran out.
+		p.timedOut = p.err != nil && (errors.Is(bounded.Err(), context.DeadlineExceeded) || errors.Is(p.err, context.DeadlineExceeded))
 		finish(key, p)
 		close(p.done)
 	}()
@@ -188,8 +193,15 @@ func forgetLocked(key pullKey, p *sharedPull) {
 // context, the error is a *TimeoutError. A caller that joined a pull waits
 // no longer than the pull timeout of the caller that started it.
 func (p *sharedPull) wait(ctx context.Context, timeout time.Duration) (string, error) {
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
+	// A caller whose time ends no sooner than the pull's waits for the pull
+	// itself, which ends by then, so that it sees the pull's own result:
+	// a refusal the pull remembers is recorded before the caller returns.
+	var expired <-chan time.Time
+	if time.Now().Add(timeout).Before(p.deadline) {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		expired = timer.C
+	}
 	select {
 	case <-p.done:
 		if p.timedOut {
@@ -198,7 +210,7 @@ func (p *sharedPull) wait(ctx context.Context, timeout time.Duration) (string, e
 		return p.ref, p.err
 	case <-ctx.Done():
 		return "", withCause(ctx.Err(), p.lastFailure())
-	case <-timer.C:
+	case <-expired:
 		return "", &TimeoutError{Timeout: timeout, Err: withCause(context.DeadlineExceeded, p.lastFailure())}
 	}
 }
@@ -316,13 +328,14 @@ func fallsThrough(ctx context.Context, err error, ownRegistry bool) bool {
 // or two. These waits are longer. Each is random, up to a ceiling that
 // doubles from firstPullWait, so that many processes do not retry at the same
 // moment. At a source with another after it, a pull gives up after
-// shortAttempts, about a minute, so that a registry that is down does not
-// keep it from the next one. At the last source it keeps trying until the
+// shortAttempts, or shortTime if slow attempts use it up first, so that a
+// registry that is down does not keep it from the next one. At the last source it keeps trying until the
 // next wait would pass the pull timeout, to outlast a rate limit that takes
 // minutes to clear, such as ECR Public's limit for clients that are not
 // logged in.
 const (
 	shortAttempts = 6
+	shortTime     = time.Minute
 	firstPullWait = 2 * time.Second
 	shortMaxWait  = 30 * time.Second
 	lastMaxWait   = 2 * time.Minute
@@ -347,7 +360,7 @@ var pullWait = func(ctx context.Context, d time.Duration) error {
 // attempt's failure.
 func (p *sharedPull) pullWithRetries(ctx context.Context, docker dockerclient.Client, image string, another bool) (int, error) {
 	r := newRetries(ctx, another)
-	for attempts := 1; ; attempts++ {
+	for {
 		err := docker.ImagePull(ctx, image)
 		if err != nil {
 			pulls.Lock()
@@ -355,18 +368,20 @@ func (p *sharedPull) pullWithRetries(ctx context.Context, docker dockerclient.Cl
 			pulls.Unlock()
 		}
 		if !worthRetrying(err, another) {
-			return attempts, err
+			return r.attempts, err
 		}
 		d, more := r.next()
 		if !more && !r.untilDeadline {
-			return attempts, err
+			return r.attempts, err
 		}
 		if waitErr := p.pause(ctx, d); waitErr != nil {
-			return attempts, withCause(waitErr, err)
+			return r.attempts, withCause(waitErr, err)
 		}
 		if !more {
-			return attempts, err
+			// The final wait ended as the deadline came.
+			return r.attempts, withCause(context.DeadlineExceeded, err)
 		}
+		r.attempts++
 	}
 }
 
@@ -379,7 +394,7 @@ func worthRetrying(err error, another bool) bool {
 }
 
 // retries chooses the wait before each attempt at one source, and when to
-// stop.
+// stop. attempts counts the attempts made.
 type retries struct {
 	attempts int
 	ceiling  time.Duration
@@ -408,14 +423,13 @@ func newRetries(ctx context.Context, another bool) *retries {
 func (r *retries) next() (time.Duration, bool) {
 	d := rand.N(r.ceiling)
 	r.ceiling = min(r.ceiling*2, r.max)
-	if !r.untilDeadline {
-		r.attempts++
-		return d, r.attempts <= shortAttempts
-	}
 	// Time passes during the waits and the pulls, but a test's waits return
 	// at once, so whichever has taken longer counts.
 	spent := max(time.Since(r.start), r.waited)
 	r.waited += d
+	if !r.untilDeadline {
+		return d, r.attempts < shortAttempts && spent+d < shortTime
+	}
 	return d, r.start.Add(spent + d).Before(r.deadline)
 }
 
