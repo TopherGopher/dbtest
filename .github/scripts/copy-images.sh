@@ -41,10 +41,10 @@ sources() {
 	echo "docker.io/$1"
 }
 
-# retry runs a command until it succeeds, for about fifteen minutes. Between
-# attempts it waits a random time, up to a ceiling that doubles from two
-# seconds to two minutes, so that a registry's limit can clear and runs that
-# share a runner's address do not retry at the same moment.
+# retry runs a command until it succeeds, giving up after about fifteen
+# minutes. It waits a random time between attempts, so that runs sharing a
+# runner's address do not retry together. The longest wait doubles from two
+# seconds to two minutes, so that a registry's limit has time to clear.
 retry() {
 	local attempt ceiling=2 wait
 	for attempt in $(seq 13); do
@@ -61,7 +61,8 @@ retry() {
 # sha256 of its bytes, exactly as the registry serves them.
 digest() {
 	local sum
-	sum=$(docker buildx imagetools inspect --raw "$1" | sha256sum) || return 1
+	# timeout ends an attempt that a stalled registry would hang.
+	sum=$(timeout 120 docker buildx imagetools inspect --raw "$1" | sha256sum) || return 1
 	echo "sha256:${sum%% *}"
 }
 
@@ -84,7 +85,7 @@ copy() {
 		# other flags, imagetools create copies the index and every
 		# platform's manifest byte for byte. A source can also refuse partway
 		# through, while the layers are read.
-		if retry docker buildx imagetools create --tag "$to/$1" "$from@$want"; then
+		if retry timeout 1200 docker buildx imagetools create --tag "$to/$1" "$from@$want"; then
 			check "$1" "$from" "$want"
 			return
 		fi

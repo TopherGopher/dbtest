@@ -196,9 +196,9 @@ hand from the Actions page.
   after the next run.
 - **If a run fails,** its log names each image that was not copied, and why.
   The other images are still copied. Each image is copied from its mirror,
-  ECR Public or quay.io. If the mirror cannot be read or copied from, the
-  image is copied from Docker Hub instead. If Docker Hub also fails, the next
-  run tries again. If a copy's digest differs from its source's, the log
+  ECR Public or quay.io. If the mirror still cannot be read or copied from
+  after about fifteen minutes of retries, the image is copied from Docker Hub
+  instead. If Docker Hub also fails, the next run tries again. If a copy's digest differs from its source's, the log
   names the package version to delete.
 
 ## The standard

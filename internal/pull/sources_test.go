@@ -82,13 +82,15 @@ func TestSourcesAreTriedInOrderUntilOneServesTheImage(t *testing.T) {
 
 func TestATemporaryFailureMovesOnOnlyAfterItsRetries(t *testing.T) {
 	m := bySource(t, map[string]error{"docker.io/": registryDown})
+	waits := recordWaits(t)
 
-	ref, err := Shared(context.Background(), m, hubImage, time.Minute, officialSources...)
+	ref, err := Shared(context.Background(), m, hubImage, 9*time.Minute, officialSources...)
 
 	require.NoError(t, err, "the next source serves the image")
 	assert.Equal(t, mirrorImage, ref, "from ECR")
 	refs := pulledRefs(m)
-	assert.Equal(t, pullAttempts, countRef(refs, hubImage), "Docker Hub is retried before the pull moves on")
+	assert.Equal(t, shortAttempts, countRef(refs, hubImage), "Docker Hub is retried before the pull moves on")
+	assert.LessOrEqual(t, total(*waits), time.Minute, "but for no more than about a minute, however long the pull timeout")
 	assert.Equal(t, mirrorImage, refs[len(refs)-1], "then ECR is asked")
 }
 
@@ -235,9 +237,9 @@ func TestACopyOnTheDaemonIsUsedEvenWhileItsSourceIsRateLimited(t *testing.T) {
 func TestWhenEverySourceIsRateLimitedTheLastIsWaitedOutThenSkipped(t *testing.T) {
 	SetRateLimitMemory(t, time.Hour)
 	m := bySource(t, map[string]error{"docker.io/": rateLimited, "public.ecr.aws/": rateLimited, "mirror.example/": rateLimited})
-	_, err := Shared(context.Background(), m, hubImage, time.Minute, officialSources...)
+	_, err := Shared(context.Background(), m, hubImage, 9*time.Minute, officialSources...)
 	require.ErrorIs(t, err, dockerclient.ErrRateLimited, "every source refused")
-	assert.Equal(t, pullAttempts, countRef(pulledRefs(m), secondImage), "the last source's limit is waited out, as for an image with no mirror")
+	assert.Greater(t, countRef(pulledRefs(m), secondImage), shortAttempts, "the last source's limit is waited out, as for an image with no mirror")
 	asked := len(pulledRefs(m))
 
 	_, err = Shared(context.Background(), m, hubImage, time.Minute, officialSources...)

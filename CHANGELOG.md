@@ -5,19 +5,25 @@ what to do if it affects you.
 
 ## Unreleased
 
-### A pull rides out a registry's refusals for longer
+### Pulls retry for longer at the last registry
 
-- **A pull that fails for a reason that may pass is now tried again for up
-  to about fifteen minutes, not one.** That covers a registry that is down,
-  and the last registry's rate limit, such as ECR Public's "Data limit
-  exceeded" for clients that are not logged in. The wait between attempts is
-  still random, and grows each time, up to two minutes.
+Nothing needs to change in your code, unless you rely on the default pull
+timeout.
+
+- **A pull now keeps retrying at the last registry it tries until its pull
+  timeout ends.** Before, it gave up there after about a minute. This waits
+  out a rate limit that takes minutes to clear, such as ECR Public's
+  "Data limit exceeded" for clients that are not logged in. The wait
+  between attempts is still random, and grows each time, up to two minutes.
+  A pull that the last registry keeps refusing returns that registry's own
+  error, such as `dockerclient.ErrRateLimited`, just before the timeout.
+- **A registry with another after it is still left after about a minute,**
+  so a pull still reaches the mirror promptly when Docker Hub is down.
 - **`mongod.DefaultPullTimeout` and `postgres.DefaultPullTimeout` are now
-  twenty minutes, up from ten,** so that the timeout does not cut the retries
-  short. If your tests run `go test` without `-timeout`, its default of ten
-  minutes can end a test binary first while a pull keeps failing. Pass
-  `-timeout` above twenty minutes, or set a shorter limit with
-  `WithPullTimeout`.
+  nine minutes, down from ten,** so that a pull that keeps failing returns
+  its error before `go test`'s default `-timeout` of ten minutes ends the
+  test binary. To wait longer, pass a longer `WithPullTimeout`, and a
+  `-timeout` above it, such as `go test -timeout 30m ./...`.
 
 ## v0.4.0
 

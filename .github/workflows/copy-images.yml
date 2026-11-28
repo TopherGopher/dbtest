@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# A second run waits for the first, so that neither reads back the other's
+# copy and reports a digest that differs.
+concurrency:
+  group: copy-images
+  cancel-in-progress: false
+
 jobs:
   copy:
     name: Copy images to ghcr.io
@@ -23,6 +29,9 @@ jobs:
     # unreviewed image list to the tags every fallback pull gets.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Each source is retried for up to about fifteen minutes, twice over for
+    # a read and a copy, so a run where every source refuses takes hours.
+    timeout-minutes: 240
     # Pushing to ghcr.io needs packages: write.
     permissions:
       contents: read

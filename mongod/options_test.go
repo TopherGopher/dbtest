@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerclient"
-	"github.com/tophergopher/dbtest/internal/pull"
 	"github.com/tophergopher/dbtest/mongod"
 )
 
@@ -346,6 +345,6 @@ func TestTheZeroOptionsAreTheDefaultOptions(t *testing.T) {
 	assert.Equal(t, fromDefault.HostConfig, fromZero.HostConfig, "published the same way")
 }
 
-func TestTheDefaultPullTimeoutOutlastsTheRetries(t *testing.T) {
-	assert.Greater(t, mongod.DefaultPullTimeout, pull.MaxRetryWait(), "a pull that a registry keeps refusing is not cut short before its retries end")
+func TestAFailingPullEndsBeforeGoTestsDefaultTimeout(t *testing.T) {
+	assert.Less(t, mongod.DefaultPullTimeout, 10*time.Minute, "a pull that keeps failing returns its own error before go test's default -timeout ends the test binary")
 }

@@ -213,7 +213,7 @@ func invalidStartTimeout(d time.Duration) error {
 
 func invalidPullTimeout(d time.Duration) error {
 	return &optionError{option: "WithPullTimeout", problem: d.String() + " is negative",
-		fix: "Pass a positive duration such as WithPullTimeout(20*time.Minute), or leave the option out"}
+		fix: "Pass a positive duration such as WithPullTimeout(5*time.Minute), or leave the option out"}
 }
 
 // environmentError reports an unusable value in an environment variable. A

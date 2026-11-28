@@ -56,7 +56,7 @@ between tests.
 | `WithPort(port)` | A fixed host port. Prefer the default: another process can take a port you found free before the container binds it. |
 | `WithHostIP(host)` | The address the tests reach containers at, for a remote or nested daemon; see [Remote and nested daemons](../guides/remote-daemons.md). |
 | `WithStartTimeout(d)` | How long a start waits. The default is one minute, and zero means the default. |
-| `WithPullTimeout(d)` | How long a pull of a missing image may take. The default is twenty minutes, and it does not count against the start timeout. |
+| `WithPullTimeout(d)` | How long a pull of a missing image may take. The default is nine minutes, and it does not count against the start timeout. |
 | `WithName(name)`, `WithLabel(key, value)` | The container's name, and labels besides `mongotest=regression`. |
 | `WithLogger(l)` | Logs the steps of a start. `*slog.Logger` works. By default nothing is logged, so a first pull, which can take minutes, is silent. |
 | `WithDocker(client)` | A specific Docker client, such as a [double](../docker-clients/dockermock.md). |

@@ -50,9 +50,10 @@
 //
 // A start pulls an image the daemon does not have. Calls to Start and
 // [PullImage] in one process that need the same image share one pull. A pull
-// that fails because a registry is down, or that the last registry's rate
-// limit refuses, is tried again for up to about fifteen minutes, after a
-// random wait that grows with each attempt.
+// that fails because a registry is down is tried again, after a random wait
+// that grows with each attempt. At a registry with another after it, the
+// pull moves on after about a minute. At the last one, it keeps trying until
+// the pull timeout, and it waits out a rate limit there too.
 //
 // When Docker Hub's rate limit refuses a pull, or Docker Hub is still down
 // after those retries, the pull tries a mirror that serves the same image:
@@ -76,7 +77,7 @@
 // a rate limit.
 //
 // Call PullImage in TestMain, so the download happens before any test
-// starts. A pull may take up to twenty minutes, which
+// starts. A pull may take up to nine minutes, which
 // [Options.WithPullTimeout] changes, and does not count against the wait
 // for mongod.
 //

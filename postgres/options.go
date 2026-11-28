@@ -31,7 +31,7 @@ const (
 	// DefaultStartTimeout is how long a start waits for the server.
 	DefaultStartTimeout = 60 * time.Second
 	// DefaultPullTimeout is how long a pull of a missing image may take.
-	DefaultPullTimeout = 20 * time.Minute
+	DefaultPullTimeout = 9 * time.Minute
 
 	// username and database are the superuser and the database the image
 	// creates.
