@@ -28,14 +28,17 @@ fail() {
 	return 1
 }
 
-# mirror prints the registry to copy an image from: the mirror the library
-# also pulls from. It serves the same digests as Docker Hub, and pulls from it
-# do not count against Docker Hub's rate limit.
-mirror() {
+# sources prints where to copy an image from, in the order to try them. The
+# mirror the library also pulls from comes first, because its pulls do not
+# count against Docker Hub's rate limit. Docker Hub comes second, for when the
+# mirror refuses, as ECR Public does once anonymous clients reach its data
+# limit. Both serve the same digests.
+sources() {
 	case $1 in
 	library/*) echo "public.ecr.aws/docker/$1" ;;
 	*) echo "quay.io/$1" ;;
 	esac
+	echo "docker.io/$1"
 }
 
 # digest prints the digest of the manifest or index a reference names: the
@@ -50,9 +53,13 @@ digest() {
 # copy has the source's digest. It skips an image whose copy is already
 # current.
 copy() {
-	local from want got
-	from=$(mirror "$1")
-	want=$(digest "$from") || { fail "cannot read $from; the next scheduled run retries, or start a run now from the Actions page"; return; }
+	local from want="" got
+	for from in $(sources "$1"); do
+		want=$(digest "$from") && break
+		echo "copy-images: cannot read $from; trying the next source" >&2
+		want=""
+	done
+	[ -n "$want" ] || { fail "cannot read $1 from any source; the next scheduled run retries, or start a run now from the Actions page"; return; }
 	got=$(digest "$to/$1" 2>/dev/null) || got=none
 	if [ "$got" = "$want" ]; then
 		echo "$to/$1 is current at $want"

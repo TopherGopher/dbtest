@@ -195,10 +195,10 @@ hand from the Actions page.
   `.github/scripts/copy-images.sh` to match. Make the new package public
   after the next run.
 - **If a run fails,** its log names each image that was not copied, and why.
-  The other images are still copied. The images are copied from ECR Public
-  and quay.io; if either is unavailable, the next run tries again. If a
-  copy's digest differs from its source's, the log names the package version
-  to delete.
+  The other images are still copied. Each image is copied from ECR Public or
+  quay.io, or from Docker Hub when that mirror refuses; if both refuse, the
+  next run tries again. If a copy's digest differs from its source's, the log
+  names the package version to delete.
 
 ## The standard
 
