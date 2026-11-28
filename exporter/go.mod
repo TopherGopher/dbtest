@@ -1,4 +1,4 @@
-module github.com/tophergopher/dbtest/mongotest/exporter
+module github.com/tophergopher/dbtest/exporter
 
 go 1.26.8
 
@@ -44,4 +44,4 @@ require (
 // in a module that another module requires, so this line stays in released
 // versions: a user gets the root module at the version required above (see
 // "Releasing" in docs/project/contributing.md).
-replace github.com/tophergopher/dbtest => ../..
+replace github.com/tophergopher/dbtest => ..
