@@ -18,6 +18,11 @@ error messages at the end of this section.
   for each test and drops it at the end. It is its own module, so only its
   callers download pgx (`github.com/jackc/pgx/v5`, v5.13.0 or later). Its
   version always matches the other dbtest modules'.
+- **A pgtest `Database` has a `URI()`** for code that takes a connection
+  string, such as a migration tool. It returns the instance's connection
+  string changed to name the test's database, in the form the instance
+  was given: a URL or a keyword/value string. It holds the password if that
+  string does, so keep it out of logs.
 - **A connection still in use when a pgtest test ends fails the test,**
   with an error that matches `pgtest.ErrConnectionsHeld`. `Stop` returns
   the same error rather than wait for the connection, and removes the

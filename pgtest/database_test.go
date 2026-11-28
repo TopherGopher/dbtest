@@ -3,6 +3,7 @@ package pgtest_test
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -206,4 +207,47 @@ func TestIntegrationDatabaseForAfterStopFailsTheTest(t *testing.T) {
 
 	assert.True(t, test.Failed(), "asking a stopped instance for a database fails the test")
 	assert.False(t, returned, "and ends it, so no caller is handed a database that is not there")
+}
+
+// attach attaches to a running server and stops the instance when the test
+// ends.
+func attach(t *testing.T, uri string) *pgtest.Instance {
+	t.Helper()
+	inst, err := pgtest.Attach(context.Background(), uri)
+	require.NoError(t, err, "an instance attaches to the server")
+	t.Cleanup(func() { _ = inst.Stop(context.Background()) })
+	return inst
+}
+
+func TestIntegrationDatabaseURIConnectsToTheTestsDatabase(t *testing.T) {
+	ctx := context.Background()
+	server := pgtest.Run(t)
+	u, err := url.Parse(server.URI())
+	require.NoError(t, err, "the instance's URI is a URL")
+	query := u.Query()
+	query.Set("dbname", "postgres")
+	u.RawQuery = query.Encode()
+	cfg, err := pgx.ParseConfig(server.URI())
+	require.NoError(t, err, "the instance's URI parses")
+	keywordValue := fmt.Sprintf("host=%s port=%d user=%s password='%s' dbname=postgres sslmode=disable",
+		cfg.Host, cfg.Port, cfg.User, strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(cfg.Password))
+
+	for name, inst := range map[string]*pgtest.Instance{
+		"started": server,
+		// pgx reads a dbname parameter in place of the path.
+		"attached with a URL naming a database twice": attach(t, u.String()),
+		"attached with a keyword/value string":        attach(t, keywordValue),
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := inst.DatabaseFor(t)
+
+			conn, err := pgx.Connect(ctx, d.URI())
+
+			require.NoError(t, err, "code that takes a connection string can connect with the URI")
+			t.Cleanup(func() { _ = conn.Close(context.Background()) })
+			var current string
+			require.NoError(t, conn.QueryRow(ctx, "SELECT current_database()").Scan(&current), "the connection can query")
+			assert.Equal(t, d.Name(), current, "and reaches the test's database, not the shared one")
+		})
+	}
 }
