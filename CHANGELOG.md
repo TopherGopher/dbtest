@@ -3,7 +3,7 @@
 What changed in each release, for someone upgrading: what is different, and
 what to do if it affects you.
 
-## Unreleased
+## v0.4.0
 
 ### PostgreSQL containers
 
