@@ -345,6 +345,10 @@ func TestTheZeroOptionsAreTheDefaultOptions(t *testing.T) {
 	assert.Equal(t, fromDefault.HostConfig, fromZero.HostConfig, "published the same way")
 }
 
+// goTestDefaultTimeout is how long go test lets a test binary run when no
+// -timeout is given.
+const goTestDefaultTimeout = 10 * time.Minute
+
 func TestAFailingPullEndsBeforeGoTestsDefaultTimeout(t *testing.T) {
-	assert.Less(t, mongod.DefaultPullTimeout, 10*time.Minute, "a pull that keeps failing returns its own error before go test's default -timeout ends the test binary")
+	assert.Less(t, mongod.DefaultPullTimeout, goTestDefaultTimeout, "a pull that keeps failing returns its own error before go test's default -timeout ends the test binary")
 }

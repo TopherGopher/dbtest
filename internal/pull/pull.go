@@ -115,9 +115,7 @@ func startPull(ctx context.Context, docker dockerclient.Client, key pullKey, tim
 	go func() {
 		defer cancel()
 		p.ref, p.err = p.fetch(bounded, docker, key.host)
-		// The final wait can end a moment before the context's deadline
-		// passes, so the error itself also says whether time ran out.
-		p.timedOut = p.err != nil && (errors.Is(bounded.Err(), context.DeadlineExceeded) || errors.Is(p.err, context.DeadlineExceeded))
+		p.timedOut = p.err != nil && (errors.Is(bounded.Err(), context.DeadlineExceeded) || errors.Is(p.err, errFinalWait))
 		finish(key, p)
 		close(p.done)
 	}()
@@ -378,8 +376,7 @@ func (p *sharedPull) pullWithRetries(ctx context.Context, docker dockerclient.Cl
 			return r.attempts, withCause(waitErr, err)
 		}
 		if !more {
-			// The final wait ended as the deadline came.
-			return r.attempts, withCause(context.DeadlineExceeded, err)
+			return r.attempts, withCause(errFinalWait, err)
 		}
 		r.attempts++
 	}
@@ -392,6 +389,11 @@ func worthRetrying(err error, another bool) bool {
 	}
 	return temporary(err)
 }
+
+// errFinalWait ends a pull whose final wait at the last source ended a
+// moment before the pull timeout's deadline passed. The pull timed out all
+// the same.
+var errFinalWait = fmt.Errorf("the pull timeout ended during the final wait: %w", context.DeadlineExceeded)
 
 // retries chooses the wait before each attempt at one source, and when to
 // stop. attempts counts the attempts made.
