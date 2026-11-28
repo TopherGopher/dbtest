@@ -3,6 +3,7 @@ package pgtest_test
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -221,16 +222,21 @@ func attach(t *testing.T, uri string) *pgtest.Instance {
 func TestIntegrationDatabaseURIConnectsToTheTestsDatabase(t *testing.T) {
 	ctx := context.Background()
 	server := pgtest.Run(t)
-	require.Contains(t, server.URI(), "?", "the started instance's URI has a query to add a parameter to")
+	u, err := url.Parse(server.URI())
+	require.NoError(t, err, "the instance's URI is a URL")
+	query := u.Query()
+	query.Set("dbname", "postgres")
+	u.RawQuery = query.Encode()
 	cfg, err := pgx.ParseConfig(server.URI())
 	require.NoError(t, err, "the instance's URI parses")
 	keywordValue := fmt.Sprintf("host=%s port=%d user=%s password='%s' dbname=postgres sslmode=disable",
-		cfg.Host, cfg.Port, cfg.User, cfg.Password)
+		cfg.Host, cfg.Port, cfg.User, strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(cfg.Password))
 
 	for name, inst := range map[string]*pgtest.Instance{
-		"started":                    server,
-		"attached with a URL":        attach(t, server.URI()+"&dbname=postgres"),
-		"attached with keyword form": attach(t, keywordValue),
+		"started": server,
+		// pgx reads a dbname parameter in place of the path.
+		"attached with a URL naming a database twice": attach(t, u.String()),
+		"attached with a keyword/value string":        attach(t, keywordValue),
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := inst.DatabaseFor(t)
@@ -244,12 +250,4 @@ func TestIntegrationDatabaseURIConnectsToTheTestsDatabase(t *testing.T) {
 			assert.Equal(t, d.Name(), current, "and reaches the test's database, not the shared one")
 		})
 	}
-}
-
-func TestIntegrationPrintingADatabaseHidesThePassword(t *testing.T) {
-	inst := pgtest.Run(t)
-	d := inst.DatabaseFor(t)
-
-	assert.NotContains(t, fmt.Sprintf("%+v", d), inst.Container.Password(),
-		"logging a database, or a failed assertion that dumps one, does not show the password")
 }

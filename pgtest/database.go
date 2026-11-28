@@ -26,17 +26,19 @@ type Database struct {
 	DB *sql.DB
 
 	name string
-	// config is kept parsed rather than as the URI, so that printing a
-	// Database shows no password.
+	// config is kept parsed rather than as the URI, so that fmt shows no
+	// password when it prints a Database.
 	config *pgxpool.Config
 }
 
 // Name returns the database's name.
 func (d *Database) Name() string { return d.name }
 
-// URI returns the instance's connection string with the test's database in
-// place of the shared one, for code that connects from a string. It
-// includes the password, so keep it out of logs.
+// URI returns the instance's connection string, changed to name the test's
+// database, for code that takes a connection string. It keeps the form the
+// instance was given: a URL or a keyword/value string. It holds the
+// password if the instance's connection string does, so keep it out of
+// logs. A password pgx found in PGPASSWORD or ~/.pgpass is not in it.
 func (d *Database) URI() string { return withDatabase(d.config.ConnString(), d.name) }
 
 // DatabaseFor creates a database that only this test uses, and drops it when
