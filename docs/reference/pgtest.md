@@ -102,8 +102,10 @@ func TestOrders(t *testing.T) {
 `DatabaseFor` runs `CREATE DATABASE` and returns a `*Database` whose `Pool`
 and `DB` are connected to the new database. The database is named after the
 test, with a random ending, and its `Name()` returns the name. For code
-that connects from a string, such as a migration tool, its `URI()` returns
-a connection string for the test's database, password included. Each call
+that takes a connection string, such as a migration tool, its `URI()`
+returns one for the test's database, in the form the instance was given:
+a URL or a keyword/value string. Like `inst.URI()`, it holds the password
+if the instance's connection string does. Each call
 creates another database, so call it once per test and keep what it
 returns. When the test ends, `DatabaseFor` closes the clients, checking for
 connections still in use as above, and drops the database.
