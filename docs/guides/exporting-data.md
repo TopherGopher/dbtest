@@ -12,8 +12,11 @@ It runs `mongoexport`, from MongoDB's database tools, as a Go library, so no
 only projects that import it download those tools:
 
 ```sh
-go get github.com/tophergopher/dbtest/mongotest/exporter
+go get github.com/tophergopher/dbtest/exporter
 ```
+
+If you import `github.com/tophergopher/dbtest/mongotest/exporter`, its old
+path, change the import to this one; nothing else changes.
 
 Pass `New` a connection string, a database and a collection, choose which
 documents to export, then call `WriteJSON` or `WriteCSV`. Here `uri` is the
@@ -22,7 +25,7 @@ server's connection string, such as `c.URI()` for a container `c` from
 
 ```go
 func TestExportToFile(t *testing.T) {
-	--8<-- "mongotest/exporter/guides_test.go:file"
+	--8<-- "exporter/guides_test.go:file"
 }
 ```
 
@@ -85,7 +88,7 @@ To write a compressed temporary file, wrap the file in a gzip writer:
 
 ```go
 func TestExportCompressed(t *testing.T) {
-	--8<-- "mongotest/exporter/guides_test.go:gzip"
+	--8<-- "exporter/guides_test.go:gzip"
 }
 ```
 

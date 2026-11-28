@@ -54,6 +54,19 @@ Nothing changes for code on driver v1.
 - **Import `bson` from driver v2 too.** A v1 `bson` value passed to a v2
   client compiles, but is stored as the wrong type or refused.
 
+### The exporter moves to `github.com/tophergopher/dbtest/exporter`
+
+The exporter works with either driver, but its old path, under `mongotest`,
+suggested it needed driver v1. Its API is unchanged.
+
+- **Import `github.com/tophergopher/dbtest/exporter`** in place of
+  `github.com/tophergopher/dbtest/mongotest/exporter`, then run
+  `go mod tidy`.
+- **The old path is deprecated, and v0.4.0 is its last version.** Later
+  fixes go to the new path only. It forwards to the new package, so
+  existing code keeps building. Its `ErrExport` is the new package's, so
+  `errors.Is` matches either. `go get` warns that it is deprecated.
+
 ### Data can be kept between runs
 
 Nothing changes unless you use the new option, or read the replica set

@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/tophergopher/dbtest/mongotest/exporter"
+	"github.com/tophergopher/dbtest/exporter"
 )
 
 // The exporting guide on the documentation site shows the code between the

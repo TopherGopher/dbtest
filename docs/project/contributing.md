@@ -11,8 +11,9 @@ This page says how to build and test, and what a change has to meet.
 
 ## Build and test
 
-The repository has six modules: the root, `mongotest`, `mongotestv2`,
-`mongotest/exporter`, `mobyclient` and `pgtest`.
+The repository has seven modules: the root, `mongotest`, `mongotestv2`,
+`exporter`, `mobyclient`, `pgtest`, and `mongotest/exporter`, the
+exporter's old path, which is kept for v0.4.0 only.
 
 ```sh
 git clone https://github.com/TopherGopher/dbtest
@@ -25,6 +26,7 @@ go test -race ./...                     # root module
 # Each of these is a separate module, which the root's ./... does not reach.
 (cd mongotest && go vet ./... && go test -race ./...)
 (cd mongotestv2 && go vet ./... && go test -race ./...)
+(cd exporter && go vet ./... && go test -race ./...)
 (cd mongotest/exporter && go vet ./... && go test -race ./...)
 (cd mobyclient && go vet ./... && go test -race ./...)
 (cd pgtest && go vet ./... && go test -race ./...)
@@ -62,7 +64,7 @@ before=$(mktemp -d) after=$(mktemp -d)
 ## Known traps
 
 - **A local `go.work` hides version problems.** A workspace resolves the
-  dependencies of all six modules together. The root is then tested against
+  dependencies of all seven modules together. The root is then tested against
   newer versions than its users get. CI tests each module from its own
   `go.mod`, so it can fail where your run passed. `.gitignore` keeps a
   `go.work` out of commits. If `go work sync` has rewritten the modules'
@@ -71,7 +73,7 @@ before=$(mktemp -d) after=$(mktemp -d)
 - **Every `go.mod` has a `toolchain` line naming the Go release that builds
   and tests it.** If your Go is older, the `go` command downloads that
   release. With `GOTOOLCHAIN=local`, it uses your Go instead, which may not
-  be the release CI uses. Change the line in all six files together. CI
+  be the release CI uses. Change the line in all seven files together. CI
   installs exactly the root's release, and fails if another module names a
   different one.
 - **A module's tests see your uncommitted root changes; its users do not.**
@@ -80,7 +82,8 @@ before=$(mktemp -d) after=$(mktemp -d)
   root version its `go.mod` requires, so a change that spans the root and a
   module reaches them only once both are released. The release steps below release
   them together. Go ignores `replace` in a module that is a dependency, so the line does
-  no harm in a release.
+  no harm in a release. The exporter's old path has a second `replace`,
+  pointing at `exporter`.
 - **`mongotest` and `mongotestv2` keep copies of the same files:**
   `mongotest.go`, `database.go`, `errors.go` and their tests. A change to one
   belongs in the other, in the same pull request. Each copied file that is
@@ -105,7 +108,7 @@ what it has fetched.
    rename the CHANGELOG's "Unreleased" heading to the version:
 
     ```sh
-    for m in mongotest mongotestv2 mongotest/exporter mobyclient pgtest; do
+    for m in mongotest mongotestv2 exporter mobyclient pgtest; do
       (cd "$m" && go mod edit -require=github.com/tophergopher/dbtest@vX.Y.Z)
     done
     ```
@@ -119,16 +122,19 @@ what it has fetched.
    on that pull request's merge commit. The release creates the root module's
    tag, and publishing it starts the Release workflow
    (`.github/workflows/release.yml`). The workflow checks that the commit is
-   on `main`, that `vX.Y.Z` is the highest version tag, and that all five
-   modules require it. It then tags the five modules on the same commit,
-   pushes the tags together, and asks the Go module proxy for all six
-   versions. It does nothing for a pre-release.
+   on `main`, that `vX.Y.Z` is the highest version tag, that all five
+   modules require it, and, while `mongotest/exporter` exists, that it
+   requires `exporter` at the same version. It then tags the modules other
+   than the root on the same commit, pushes the tags together, and asks the
+   Go module proxy for every module's version. It does nothing for a
+   pre-release.
 
 Publish the release as soon as a new module reaches `main`. Until it is
 tagged, `go get` gives its users a pseudo-version of `main`, which requires
 the last root release and may not build against it. Today that holds for
-`pgtest` and `mongotestv2`. `pgtest` cannot build against v0.3.0, which
-has no `postgres` package.
+`pgtest`, `mongotestv2`, `exporter` and `mongotest/exporter`. `pgtest`
+cannot build against v0.3.0, which has no `postgres` package, and
+`mongotest/exporter` requires an `exporter` v0.4.0 that does not exist yet.
 
 If the run fails, its log says which step failed and what to do:
 
@@ -150,20 +156,22 @@ c=SHA-of-the-merge-commit
 git fetch origin
 git merge-base --is-ancestor "$c" origin/main && echo "on main"
 git grep -l "tophergopher/dbtest vX.Y.Z" "$c" -- '*/go.mod'  # the five modules
-for t in vX.Y.Z mongotest/vX.Y.Z mongotestv2/vX.Y.Z mongotest/exporter/vX.Y.Z mobyclient/vX.Y.Z pgtest/vX.Y.Z; do
+git grep -l "tophergopher/dbtest/exporter vX.Y.Z" "$c" -- '*/go.mod'  # mongotest/exporter
+for t in vX.Y.Z mongotest/vX.Y.Z mongotestv2/vX.Y.Z exporter/vX.Y.Z mongotest/exporter/vX.Y.Z mobyclient/vX.Y.Z pgtest/vX.Y.Z; do
   git tag -a "$t" -m "$t" "$c"
 done
-git tag --points-at "$c"  # exactly the six tags
+git tag --points-at "$c"  # exactly the seven tags
 ```
 
 Push only if the output shows that the commit is on `main`, that all five
-modules require `vX.Y.Z`, and that all six tags name the commit:
+modules require `vX.Y.Z`, that `mongotest/exporter` requires `exporter`
+`vX.Y.Z`, and that all seven tags name the commit:
 
 ```sh
-git push --atomic origin vX.Y.Z mongotest/vX.Y.Z mongotestv2/vX.Y.Z mongotest/exporter/vX.Y.Z mobyclient/vX.Y.Z pgtest/vX.Y.Z
+git push --atomic origin vX.Y.Z mongotest/vX.Y.Z mongotestv2/vX.Y.Z exporter/vX.Y.Z mongotest/exporter/vX.Y.Z mobyclient/vX.Y.Z pgtest/vX.Y.Z
 ```
 
-`--atomic` pushes all six or none.
+`--atomic` pushes all seven or none.
 
 ## Image copies
 
@@ -222,5 +230,5 @@ has the conventions and the local preview command.
 - The description says what changed and why, and names the issue it closes.
 - A change a user would notice adds a line to `CHANGELOG.md`, under
   "Unreleased".
-- CI must be green: `gofmt`, `go vet`, the tests of all six modules, and
+- CI must be green: `gofmt`, `go vet`, the tests of all seven modules, and
   the documentation build.
