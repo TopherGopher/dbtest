@@ -141,8 +141,9 @@ mongod.DefaultOptions().WithImage("mirror.corp.example/mongo")
 
 A start pulls an image the daemon does not have. Calls to `Start` and
 `PullImage` in one process that need the same image share one pull. A pull
-that fails because a registry is briefly down is tried again for about a
-minute.
+that fails because a registry is down, or that the last registry's rate
+limit refuses, is tried again for up to about fifteen minutes, after a random
+wait that grows with each attempt.
 
 When Docker Hub's rate limit refuses a pull, or Docker Hub is still down after
 those retries, the pull tries a mirror that serves the same image:
@@ -210,7 +211,7 @@ something answered that is not `mongod`, `mongod` answered with an error, or
 `mongod` did not say whether it enforces the credentials.
 A start that gets no answer from the daemon ends at the start timeout, unless
 it is pulling an image: the start timeout does not cover a pull, which has
-its own limit, ten minutes by default; see `WithPullTimeout`.
+its own limit, twenty minutes by default; see `WithPullTimeout`.
 
 ## How long a start takes
 

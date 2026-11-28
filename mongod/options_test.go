@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/internal/pull"
 	"github.com/tophergopher/dbtest/mongod"
 )
 
@@ -343,4 +344,8 @@ func TestTheZeroOptionsAreTheDefaultOptions(t *testing.T) {
 	assert.Equal(t, fromDefault.Image, fromZero.Image, "the same image")
 	assert.Equal(t, fromDefault.Labels, fromZero.Labels, "the same labels")
 	assert.Equal(t, fromDefault.HostConfig, fromZero.HostConfig, "published the same way")
+}
+
+func TestTheDefaultPullTimeoutOutlastsTheRetries(t *testing.T) {
+	assert.Greater(t, mongod.DefaultPullTimeout, pull.MaxRetryWait(), "a pull that a registry keeps refusing is not cut short before its retries end")
 }

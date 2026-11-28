@@ -41,6 +41,22 @@ sources() {
 	echo "docker.io/$1"
 }
 
+# retry runs a command until it succeeds, for about fifteen minutes. Between
+# attempts it waits a random time, up to a ceiling that doubles from two
+# seconds to two minutes, so that a registry's limit can clear and runs that
+# share a runner's address do not retry at the same moment.
+retry() {
+	local attempt ceiling=2 wait
+	for attempt in $(seq 13); do
+		"$@" && return 0
+		[ "$attempt" -lt 13 ] || return 1
+		wait=$((RANDOM % ceiling + 1))
+		echo "copy-images: attempt $attempt failed; trying again in ${wait}s" >&2
+		sleep "$wait"
+		ceiling=$((ceiling * 2 > 120 ? 120 : ceiling * 2))
+	done
+}
+
 # digest prints the digest of the manifest or index a reference names: the
 # sha256 of its bytes, exactly as the registry serves them.
 digest() {
@@ -54,7 +70,7 @@ digest() {
 copy() {
 	local from want got
 	for from in $(sources "$1"); do
-		if ! want=$(digest "$from"); then
+		if ! want=$(retry digest "$from"); then
 			echo "copy-images: cannot read $from" >&2
 			continue
 		fi
@@ -68,7 +84,7 @@ copy() {
 		# other flags, imagetools create copies the index and every
 		# platform's manifest byte for byte. A source can also refuse partway
 		# through, while the layers are read.
-		if docker buildx imagetools create --tag "$to/$1" "$from@$want"; then
+		if retry docker buildx imagetools create --tag "$to/$1" "$from@$want"; then
 			check "$1" "$from" "$want"
 			return
 		fi

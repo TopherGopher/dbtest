@@ -33,7 +33,7 @@ const (
 	// DefaultStartTimeout is how long a start waits for mongod.
 	DefaultStartTimeout = 60 * time.Second
 	// DefaultPullTimeout is how long a pull of a missing image may take.
-	DefaultPullTimeout = 10 * time.Minute
+	DefaultPullTimeout = 20 * time.Minute
 	// DefaultUsername is the root user when credentials are generated.
 	DefaultUsername = "mongotest"
 	// RequiredLabelKey and RequiredLabelValue mark every container this

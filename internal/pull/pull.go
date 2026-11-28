@@ -311,13 +311,14 @@ func fallsThrough(ctx context.Context, err error, ownRegistry bool) bool {
 }
 
 // The daemon already retries a failed request a few times within a second
-// or two. These waits are longer, to outlast a registry that is briefly down,
-// or a rate limit that a burst of pulls set off, and stop after about a
-// minute.
+// or two. These waits are much longer, to outlast a registry that is down for
+// a while, or a rate limit such as ECR Public's data limit for clients that
+// are not logged in, which can take minutes to clear. They stop after about
+// fifteen minutes.
 const (
-	pullAttempts  = 6
+	pullAttempts  = 13
 	firstPullWait = 2 * time.Second
-	maxPullWait   = 30 * time.Second
+	maxPullWait   = 2 * time.Minute
 )
 
 // pullWait waits d, or until ctx ends. Tests replace it.
@@ -369,8 +370,22 @@ func worthRetrying(err error, stopAtLimit bool) bool {
 // up to a ceiling that doubles with each attempt, so that many processes do
 // not retry at the same moment.
 func backoff(attempt int) time.Duration {
-	ceiling := min(firstPullWait<<(attempt-1), maxPullWait)
-	return rand.N(ceiling)
+	return rand.N(ceiling(attempt))
+}
+
+// ceiling returns the longest wait before the given attempt.
+func ceiling(attempt int) time.Duration {
+	return min(firstPullWait<<(attempt-1), maxPullWait)
+}
+
+// MaxRetryWait returns the longest a pull waits between its attempts at one
+// source, in all. A pull timeout shorter than this cuts the retries short.
+func MaxRetryWait() time.Duration {
+	var total time.Duration
+	for attempt := 1; attempt < pullAttempts; attempt++ {
+		total += ceiling(attempt)
+	}
+	return total
 }
 
 // temporaryFailures are the parts of a daemon's message that say a pull may
