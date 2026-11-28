@@ -7,7 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/stretchr/testify v1.12.1
-	github.com/tophergopher/dbtest v0.3.0
+	github.com/tophergopher/dbtest v0.4.0
 )
 
 require (
