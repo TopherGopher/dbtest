@@ -264,12 +264,12 @@ func (p *sharedPull) fetch(ctx context.Context, docker dockerclient.Client, host
 		}
 		another := i < len(p.sources)-1
 		p.begin(source)
-		err := p.pullWithRetries(ctx, docker, source, another)
+		attempts, err := p.pullWithRetries(ctx, docker, source, another)
 		if err == nil {
 			return source, nil
 		}
 		p.fail(source, err)
-		if refusedForLong(ctx, err, another) {
+		if refusedForLong(err, another, attempts) {
 			remember(key, err)
 		}
 		if !fallsThrough(ctx, err, i == 0) {
@@ -286,13 +286,15 @@ func onDaemon(ctx context.Context, docker dockerclient.Client, ref string) bool 
 }
 
 // refusedForLong reports whether to remember a rate limit's refusal: when
-// another source remains, or when the limit refused every attempt until the
-// pull timeout. A pull its callers left may not have made every attempt.
-func refusedForLong(ctx context.Context, err error, another bool) bool {
+// another source remains, or when the limit refused at least as many
+// attempts as a source with another after it would make. A pull that its
+// callers or a short timeout cut off sooner is not remembered, so the next
+// pull asks again.
+func refusedForLong(err error, another bool, attempts int) bool {
 	if !errors.Is(err, dockerclient.ErrRateLimited) {
 		return false
 	}
-	return another || !errors.Is(ctx.Err(), context.Canceled)
+	return another || attempts >= shortAttempts
 }
 
 // fallsThrough reports whether a failure at one source sends the pull to the
@@ -338,13 +340,14 @@ var pullWait = func(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// pullWithRetries pulls image, trying again after a temporary failure. With
-// another, a rate limit's refusal is returned at once, so the caller can try
-// the next source. When ctx ends during a wait, the error matches both the
-// context's error and the last attempt's failure.
-func (p *sharedPull) pullWithRetries(ctx context.Context, docker dockerclient.Client, image string, another bool) error {
+// pullWithRetries pulls image, trying again after a temporary failure, and
+// returns how many attempts it made. With another, a rate limit's refusal is
+// returned at once, so the caller can try the next source. When ctx ends
+// during a wait, the error matches both the context's error and the last
+// attempt's failure.
+func (p *sharedPull) pullWithRetries(ctx context.Context, docker dockerclient.Client, image string, another bool) (int, error) {
 	r := newRetries(ctx, another)
-	for {
+	for attempts := 1; ; attempts++ {
 		err := docker.ImagePull(ctx, image)
 		if err != nil {
 			pulls.Lock()
@@ -352,17 +355,17 @@ func (p *sharedPull) pullWithRetries(ctx context.Context, docker dockerclient.Cl
 			pulls.Unlock()
 		}
 		if !worthRetrying(err, another) {
-			return err
+			return attempts, err
 		}
 		d, more := r.next()
 		if !more && !r.untilDeadline {
-			return err
+			return attempts, err
 		}
 		if waitErr := p.pause(ctx, d); waitErr != nil {
-			return withCause(waitErr, err)
+			return attempts, withCause(waitErr, err)
 		}
 		if !more {
-			return err
+			return attempts, err
 		}
 	}
 }
@@ -390,7 +393,7 @@ type retries struct {
 }
 
 // newRetries returns the schedule for a source. A pull always has a
-// deadline; without one, the last source keeps the short schedule.
+// deadline. If ctx has none, the last source keeps the short schedule.
 func newRetries(ctx context.Context, another bool) *retries {
 	r := &retries{attempts: 1, ceiling: firstPullWait, max: shortMaxWait, start: time.Now()}
 	if deadline, ok := ctx.Deadline(); ok && !another {

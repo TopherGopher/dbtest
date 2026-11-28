@@ -7,18 +7,20 @@ what to do if it affects you.
 
 ### Pulls retry for longer at the last registry
 
-Nothing needs to change in your code, unless you rely on the default pull
-timeout.
+A pull tries Docker Hub first, then a mirror such as ECR Public. When every
+registry refuses, a test now waits up to nine minutes for the pull, not about
+two.
 
 - **A pull now keeps retrying at the last registry it tries until its pull
   timeout ends.** Before, it gave up there after about a minute. This waits
-  out a rate limit that takes minutes to clear, such as ECR Public's
-  "Data limit exceeded" for clients that are not logged in. The wait
-  between attempts is still random, and grows each time, up to two minutes.
-  A pull that the last registry keeps refusing returns that registry's own
-  error, such as `dockerclient.ErrRateLimited`, just before the timeout.
-- **A registry with another after it is still left after about a minute,**
-  so a pull still reaches the mirror promptly when Docker Hub is down.
+  out a rate limit that takes minutes to clear, such as ECR Public's "Data
+  limit exceeded" for clients that are not logged in. The wait between
+  attempts is still random, and grows each time, up to two minutes. A pull
+  the last registry keeps refusing ends as a timeout error, which matches
+  both `context.DeadlineExceeded` and the refusal, such as
+  `dockerclient.ErrRateLimited`.
+- **A pull still moves on from any registry but the last after about a
+  minute,** so it reaches the mirror promptly when Docker Hub is down.
 - **`mongod.DefaultPullTimeout` and `postgres.DefaultPullTimeout` are now
   nine minutes, down from ten,** so that a pull that keeps failing returns
   its error before `go test`'s default `-timeout` of ten minutes ends the

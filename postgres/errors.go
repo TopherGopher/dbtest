@@ -74,7 +74,7 @@ func invalidStartTimeout(d time.Duration) error {
 
 func invalidPullTimeout(d time.Duration) error {
 	return &optionError{option: "WithPullTimeout", problem: d.String() + " is negative",
-		fix: "Pass a positive duration such as WithPullTimeout(5*time.Minute), or leave the option out"}
+		fix: "Pass a positive duration, or leave the option out"}
 }
 
 // invalidStartTimeoutVariable reports an EnvStartTimeout value that is not
@@ -146,7 +146,7 @@ type pullTimeoutError struct {
 }
 
 func (e *pullTimeoutError) Error() string {
-	msg := e.err.Error() + ". Allow longer with WithPullTimeout"
+	msg := e.err.Error() + ". Allow longer with WithPullTimeout, and run go test with a -timeout above it"
 	if e.inStart {
 		msg += ", or fetch the image first with PullImage"
 	}

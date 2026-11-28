@@ -43,8 +43,9 @@ sources() {
 
 # retry runs a command until it succeeds, giving up after about fifteen
 # minutes. It waits a random time between attempts, so that runs sharing a
-# runner's address do not retry together. The longest wait doubles from two
-# seconds to two minutes, so that a registry's limit has time to clear.
+# runner's address do not retry together. Each wait is random, up to a
+# limit that doubles from two seconds to two minutes, so that a registry's
+# limit has time to clear.
 retry() {
 	local attempt ceiling=2 wait
 	for attempt in $(seq 13); do
@@ -83,8 +84,8 @@ copy() {
 		# Copying by digest copies exactly what was read above, even if the
 		# tag moves to a new image during the run. Given one source and no
 		# other flags, imagetools create copies the index and every
-		# platform's manifest byte for byte. A source can also refuse partway
-		# through, while the layers are read.
+		# platform's manifest byte for byte. The copy is retried too, since a
+		# source can refuse partway through reading the layers.
 		if retry timeout 1200 docker buildx imagetools create --tag "$to/$1" "$from@$want"; then
 			check "$1" "$from" "$want"
 			return

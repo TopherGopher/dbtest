@@ -198,8 +198,9 @@ hand from the Actions page.
   The other images are still copied. Each image is copied from its mirror,
   ECR Public or quay.io. If the mirror still cannot be read or copied from
   after about fifteen minutes of retries, the image is copied from Docker Hub
-  instead. If Docker Hub also fails, the next run tries again. If a copy's digest differs from its source's, the log
-  names the package version to delete.
+  instead. If Docker Hub also fails, the next run tries again. If a copy's
+  digest differs from its source's, the log names the package version to
+  delete.
 
 ## The standard
 
