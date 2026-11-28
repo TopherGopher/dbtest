@@ -42,7 +42,7 @@ Each module is separate, so you download only what you use:
 | `github.com/tophergopher/dbtest/pgtest` | Tests on PostgreSQL with pgx v5, through its pool or `database/sql`. `pgtest.Run(t)` returns both, connected. See [`pgtest`](../reference/pgtest.md). |
 | `github.com/tophergopher/dbtest` | The [`mongod`](../reference/mongod.md) and [`postgres`](../reference/postgres.md) packages, which start MongoDB and PostgreSQL without importing a driver, and the Docker client packages. `mongotest`, `mongotestv2` and `pgtest` require it, so their users rarely add it. |
 | `github.com/tophergopher/dbtest/mobyclient` | Code that already uses Docker's Go client, moby, and wants dbtest to share it. See [`mobyclient`](../docker-clients/mobyclient.md). |
-| `github.com/tophergopher/dbtest/mongotest/exporter` | Writing a collection out as JSON or CSV. It takes a connection string, so it works with either driver. See [Exporting data](../guides/exporting-data.md). |
+| `github.com/tophergopher/dbtest/exporter` | Writing a collection out as JSON or CSV. It takes a connection string, so it works with either driver. See [Exporting data](../guides/exporting-data.md). |
 
 ## Check the daemon
 

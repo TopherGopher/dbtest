@@ -24,7 +24,7 @@ what exists and links to where each part is explained.
     `Run`, `Start`, `Attach` and `Instance`, with a pgx pool and a
     `*sql.DB`; see [The pgtest package](pgtest.md).
 
--   :material-database-export:{ .lg .middle } **[exporter on pkg.go.dev](https://pkg.go.dev/github.com/tophergopher/dbtest/mongotest/exporter)**
+-   :material-database-export:{ .lg .middle } **[exporter on pkg.go.dev](https://pkg.go.dev/github.com/tophergopher/dbtest/exporter)**
 
     ---
 

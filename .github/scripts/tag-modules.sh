@@ -9,7 +9,10 @@
 set -euo pipefail
 
 root=github.com/tophergopher/dbtest
-modules="mongotest mongotestv2 mongotest/exporter mobyclient pgtest"
+modules="mongotest mongotestv2 exporter mobyclient pgtest"
+# The exporter's old path, kept for v0.4.0 only. It requires the new exporter
+# in place of the root.
+old_exporter=mongotest/exporter
 version=${1:-}
 
 fail() {
@@ -17,10 +20,10 @@ fail() {
 	exit 1
 }
 
-# required prints the version of the root that a module's go.mod requires, in a
-# require block or on a single require line, at the given commit.
+# required prints the version of module $3 that the go.mod in directory $2
+# requires, in a require block or on a single require line, at commit $1.
 required() {
-	git show "$1:$2/go.mod" | awk -v m="$root" '$1 == m { print $2 } $1 == "require" && $2 == m { print $3 }'
+	git show "$1:$2/go.mod" | awk -v m="$3" '$1 == m { print $2 } $1 == "require" && $2 == m { print $3 }'
 }
 
 # highest prints the highest vX.Y.Z tag in the repository.
@@ -44,9 +47,15 @@ if [ "$(highest)" != "$version" ]; then
 	fail "$version is not the highest tag ($(highest) is); release a version above it"
 fi
 for m in $modules; do
-	if [ "$(required "$commit" "$m")" != "$version" ]; then
+	if [ "$(required "$commit" "$m" "$root")" != "$version" ]; then
 		fail "$m/go.mod at $version does not require $root $version; open a pull request that makes every module require the next patch version, merge it, and release that version"
 	fi
+done
+if [ "$(required "$commit" "$old_exporter" "$root/exporter")" != "$version" ]; then
+	fail "$old_exporter/go.mod at $version does not require $root/exporter $version; open a pull request that makes it require the next patch version, or that removes it once v0.4.0 is out, merge it, and release that version"
+fi
+modules="$modules $old_exporter"
+for m in $modules; do
 	if git rev-parse --quiet --verify "refs/tags/$m/$version" >/dev/null; then
 		fail "the tag $m/$version already exists; if it names $commit, an earlier run pushed it, and only the proxy step may need repeating"
 	fi
