@@ -26,10 +26,18 @@ type Database struct {
 	DB *sql.DB
 
 	name string
+	// config is kept parsed rather than as the URI, so that printing a
+	// Database shows no password.
+	config *pgxpool.Config
 }
 
 // Name returns the database's name.
 func (d *Database) Name() string { return d.name }
+
+// URI returns the instance's connection string with the test's database in
+// place of the shared one, for code that connects from a string. It
+// includes the password, so keep it out of logs.
+func (d *Database) URI() string { return withDatabase(d.config.ConnString(), d.name) }
 
 // DatabaseFor creates a database that only this test uses, and drops it when
 // the test ends. It is for tests that share a server, such as one started in
@@ -63,7 +71,7 @@ func (inst *Instance) DatabaseFor(tb testing.TB) *Database {
 	if err != nil {
 		tb.Fatalf("pgtest: cannot connect to the test's database %s: %v", d.name, err)
 	}
-	d.Pool, d.DB = pool, stdlib.OpenDBFromPool(pool)
+	d.Pool, d.DB, d.config = pool, stdlib.OpenDBFromPool(pool), config
 	return d
 }
 
