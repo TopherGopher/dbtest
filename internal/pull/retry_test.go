@@ -40,8 +40,28 @@ func TestTheLastSourceIsRetriedUntilThePullTimeout(t *testing.T) {
 	var timedOut *TimeoutError
 	assert.False(t, errors.As(err, &timedOut), "the registry's refusal is returned before the pull timeout ends")
 	assert.Greater(t, countRef(pulledRefs(m), secondImage), shortAttempts, "the last source is tried for longer than one with another after it")
-	assert.LessOrEqual(t, total(*waits), 9*time.Minute, "the waits end within the pull timeout")
+	require.NotEmpty(t, *waits, "the last source is waited on")
+	before := (*waits)[:len(*waits)-1]
+	assert.LessOrEqual(t, total(before), 9*time.Minute, "every wait but the last ends within the pull timeout, and the last runs into it")
 	for _, d := range *waits {
 		assert.LessOrEqual(t, d, 2*time.Minute, "no single wait is longer than two minutes")
 	}
+}
+
+func TestALimitStillRefusingAtThePullTimeoutIsRemembered(t *testing.T) {
+	SetRateLimitMemory(t, time.Hour)
+	m := bySource(t, map[string]error{"docker.io/": rateLimited, "public.ecr.aws/": rateLimited, "mirror.example/": rateLimited})
+	SetWait(t, func(ctx context.Context, _ time.Duration) error {
+		<-ctx.Done() // the pull timeout ends during a wait
+		return ctx.Err()
+	})
+	_, err := Shared(context.Background(), m, hubImage, 50*time.Millisecond, officialSources...)
+	var timedOut *TimeoutError
+	require.ErrorAs(t, err, &timedOut, "the pull timeout ended it")
+	asked := len(pulledRefs(m))
+
+	_, err = Shared(context.Background(), m, hubImage, time.Minute, officialSources...)
+
+	assert.ErrorIs(t, err, dockerclient.ErrRateLimited, "a later pull is told the limit is spent")
+	assert.Len(t, pulledRefs(m), asked, "without waiting on the last source again")
 }

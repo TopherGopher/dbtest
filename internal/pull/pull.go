@@ -286,13 +286,13 @@ func onDaemon(ctx context.Context, docker dockerclient.Client, ref string) bool 
 }
 
 // refusedForLong reports whether to remember a rate limit's refusal: when
-// another source remains, or when the limit refused every attempt. A pull
-// whose context ended may not have made every attempt.
+// another source remains, or when the limit refused every attempt until the
+// pull timeout. A pull its callers left may not have made every attempt.
 func refusedForLong(ctx context.Context, err error, another bool) bool {
 	if !errors.Is(err, dockerclient.ErrRateLimited) {
 		return false
 	}
-	return another || ctx.Err() == nil
+	return another || !errors.Is(ctx.Err(), context.Canceled)
 }
 
 // fallsThrough reports whether a failure at one source sends the pull to the
@@ -354,12 +354,15 @@ func (p *sharedPull) pullWithRetries(ctx context.Context, docker dockerclient.Cl
 		if !worthRetrying(err, another) {
 			return err
 		}
-		d, ok := r.next()
-		if !ok {
+		d, more := r.next()
+		if !more && !r.untilDeadline {
 			return err
 		}
 		if waitErr := p.pause(ctx, d); waitErr != nil {
 			return withCause(waitErr, err)
+		}
+		if !more {
+			return err
 		}
 	}
 }
@@ -396,7 +399,9 @@ func newRetries(ctx context.Context, another bool) *retries {
 	return r
 }
 
-// next returns the wait before the next attempt, or false to stop.
+// next returns the wait before the next attempt, and false if no attempt
+// should follow it. At the last source, the final wait runs into the pull
+// timeout, so the pull ends as a timeout that names the last failure.
 func (r *retries) next() (time.Duration, bool) {
 	d := rand.N(r.ceiling)
 	r.ceiling = min(r.ceiling*2, r.max)
