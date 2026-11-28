@@ -81,3 +81,9 @@ tracer is set up, but it still runs, and costs something, on every request.
 Before a pull, it rewrites a short reference such as `mongo:8` into its full
 form. `mobyclient` also converts each call's arguments and results between
 the moby types and the `dockerclient` ones.
+
+The [benchmark workflow](https://github.com/TopherGopher/dbtest/actions/workflows/bench.yml)
+makes this comparison on every push to `main` and every pull request, and
+shows it on the run's summary page. The same page lists, for each client,
+the packages and modules a program that uses it links, and the size of that
+program's binary.
