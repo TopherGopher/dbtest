@@ -38,7 +38,7 @@ jobs:
     # same toolchain line in every go.mod file.
     - name: Check every module pins the Go that CI installs
       run: |
-        for dir in . mongotest mongotestv2 mongotest/exporter mobyclient; do
+        for dir in . mongotest mongotestv2 mongotest/exporter mobyclient pgtest; do
           want=$(awk '$1 == "toolchain" { print $2 }' "$dir/go.mod")
           got=$(cd "$dir" && go env GOVERSION)
           echo "$dir: go.mod pins ${want:-nothing}, CI runs $got"
@@ -62,9 +62,9 @@ jobs:
     - name: Build
       run: go build -v ./...
 
-    # The root ./... does not reach mongotest, mongotestv2, the exporter or
-    # mobyclient, which have their own go.mod files, so each gets its own
-    # steps. Testing each module from its own go.mod tests the dependency
+    # The root ./... does not reach mongotest, mongotestv2, the exporter,
+    # mobyclient or pgtest, which have their own go.mod files, so each gets
+    # its own steps. Testing each module from its own go.mod tests the dependency
     # versions that module's users get. A go.work would resolve every
     # module's dependencies together, so the root could be tested against
     # newer versions another module requires.
@@ -101,6 +101,13 @@ jobs:
     # for mongo-tools.
     - name: Vet and build exporter
       working-directory: ./mongotest/exporter
+      run: |
+        go vet -v ./...
+        go build -v ./...
+
+    # pgtest is its own module, so that only its callers download pgx.
+    - name: Vet and build pgtest
+      working-directory: ./pgtest
       run: |
         go vet -v ./...
         go build -v ./...
@@ -212,6 +219,10 @@ jobs:
       working-directory: ./mongotest/exporter
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
+    - name: Test pgtest
+      working-directory: ./pgtest
+      run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
+
     # Writes each module's total to the run's summary page, once, from the
     # leg that uses the Go that go.mod pins. go tool cover runs inside each
     # module, because only that module's go.mod resolves its packages.
@@ -223,7 +234,7 @@ jobs:
           echo ""
           echo "| Module | Statements covered |"
           echo "| --- | --- |"
-          for dir in . mongotest mongotestv2 mongotest/exporter mobyclient; do
+          for dir in . mongotest mongotestv2 mongotest/exporter mobyclient pgtest; do
             total=$(cd "$dir" && go tool cover -func=coverage.out | tail -n 1 | awk '{print $NF}')
             echo "| ${dir/#./root} | $total |"
           done
@@ -234,9 +245,9 @@ jobs:
       uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
-        # The coverage profiles from the five test steps, in Go's format,
+        # The coverage profiles from the six test steps, in Go's format,
         # sent as one report.
-        files: coverage.out mongotest/coverage.out mongotestv2/coverage.out mongotest/exporter/coverage.out mobyclient/coverage.out
+        files: coverage.out mongotest/coverage.out mongotestv2/coverage.out mongotest/exporter/coverage.out mobyclient/coverage.out pgtest/coverage.out
         format: golang
         # Pins the reporter this action downloads. Without it, the action
         # downloads the newest.

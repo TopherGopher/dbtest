@@ -14,12 +14,22 @@ on:
       - 'docs/**'
       - 'mkdocs.yml'
       - '.github/workflows/docs.yml'
+      # docs/project/license.md includes it.
+      - 'LICENSE'
+      # Pages include Go code from test files, so a change there changes
+      # the site.
+      - '**/*_test.go'
   pull_request:
     branches: [ main ]
     paths:
       - 'docs/**'
       - 'mkdocs.yml'
       - '.github/workflows/docs.yml'
+      # docs/project/license.md includes it.
+      - 'LICENSE'
+      # Pages include Go code from test files, so a change there changes
+      # the site.
+      - '**/*_test.go'
   workflow_dispatch:
 
 permissions:
@@ -54,15 +64,15 @@ jobs:
           cache: pip
           cache-dependency-path: docs/requirements.txt
 
-      - name: Install MkDocs
+      - name: Install Zensical
         # Every package is pinned by hash, transitive ones included, so what
         # builds the published site is exactly what was reviewed.
         run: pip install --require-hashes -r docs/requirements.txt
 
       - name: Build
-        # --strict turns warnings (broken links, missing pages in nav) into
-        # failures, so a typo in a link fails the check instead of shipping.
-        run: mkdocs build --strict --verbose
+        # Fails on a broken link or anchor, and on an included file or
+        # section that is missing, so a typo fails the check instead of shipping.
+        run: zensical build --strict
 
       - name: Upload Pages artifact
         # Nothing consumes it on a pull request, which only needs the check.

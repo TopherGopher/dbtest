@@ -1,0 +1,255 @@
+name: Benchmarks
+
+# Runs the benchmarks on every push to main and every pull request, and
+# writes the results to the run's summary page. On a pull request it also
+# benchmarks the base branch on the same runner and compares the two, since
+# times from different runners cannot be compared.
+#
+# Run the same benchmarks by hand with .github/scripts/bench.sh, and compare
+# two results with go tool benchstat from .github/tools.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+    # The labeled and unlabeled events re-run the allocation check when the
+    # label allocs-increase-accepted is added or removed. See the clients job.
+    types: [ opened, synchronize, reopened, labeled, unlabeled ]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the run it replaces. Runs on main
+# are left to finish, so every commit there has its results.
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The Docker clients, dockerapi, mobyclient and dockermock, against an
+  # in-process fake Docker daemon. No Docker daemon is involved.
+  #
+  # Allocation policy: a pull request fails if a benchmark's lowest
+  # allocs/op across its runs is above the base branch's highest. Most
+  # counts repeat exactly from run to run, so even one more allocation is
+  # caught. A few vary by one or two between runs; for those, only a rise
+  # larger than that is caught.
+  #
+  # To accept an increase on purpose, add the label allocs-increase-accepted
+  # to the pull request, and this job runs again and passes. Remove the
+  # label after any new push, so that each increase is accepted on its own.
+  # The label is a review aid, not a security control: a pull request can
+  # change this workflow and its scripts too.
+  #
+  # Time (sec/op) is in the summary but never fails the job, because on a
+  # shared runner it varies too much between runs of unchanged code.
+  #
+  # The job runs on every label event, so that no skipped run can stand in
+  # for a failed one.
+  clients:
+    name: Docker clients
+    runs-on: ubuntu-latest
+    # Both runs together take under half of this.
+    timeout-minutes: 35
+    steps:
+    # The runner context, which holds the temporary directory, cannot be
+    # used in a job's env, so the result directories are set here.
+    - name: Name the result directories
+      run: |
+        echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+        echo "HEAD=$RUNNER_TEMP/head" >> "$GITHUB_ENV"
+
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+        # On a pull request the checkout is the merge commit. Its first
+        # parent is the base branch, which is benchmarked too.
+        fetch-depth: 2
+
+    - name: Set up Go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+
+    - name: Benchmark this commit
+      run: .github/scripts/bench.sh clients "$HEAD"
+
+    - name: Benchmark the base branch
+      if: github.event_name == 'pull_request'
+      run: |
+        git worktree add --detach "$RUNNER_TEMP/base-src" HEAD^1
+        cd "$RUNNER_TEMP/base-src"
+        "$GITHUB_WORKSPACE/.github/scripts/bench.sh" clients "$BASE"
+
+    - name: Write the summary
+      env:
+        EVENT: ${{ github.event_name }}
+      run: |
+        benchstat() { (cd .github/tools && go tool benchstat "$@"); }
+        {
+          echo "### dockerapi and mobyclient"
+          echo
+          echo "Each row is a call from the shared suite, dockerclienttest.Benchmarks, against the same in-process daemon. The mobyclient column's percentage is its difference from dockerapi."
+          echo
+          echo '```'
+          benchstat -filter '.name:Client' -ignore pkg dockerapi="$HEAD/root.txt" mobyclient="$HEAD/mobyclient.txt"
+          echo '```'
+          echo
+          echo "What a program that uses each client links:"
+          echo
+          .github/scripts/bench-footprint.sh
+          echo
+          if [ "$EVENT" = pull_request ]; then
+            echo "### This pull request against its base branch"
+            for m in root mobyclient; do
+              echo
+              echo "#### $m"
+              echo
+              echo '```'
+              benchstat base="$BASE/$m.txt" head="$HEAD/$m.txt"
+              echo '```'
+            done
+          else
+            echo "### Every benchmark"
+            echo
+            echo '```'
+            benchstat "$HEAD/root.txt" "$HEAD/mobyclient.txt"
+            echo '```'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload the raw results
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: bench-clients
+        path: ${{ runner.temp }}/head
+        if-no-files-found: error
+
+    - name: Fail if a benchmark allocates more
+      if: >-
+        github.event_name == 'pull_request'
+        && !contains(github.event.pull_request.labels.*.name, 'allocs-increase-accepted')
+      # bench-compare.sh exits 1 for more allocations. Any other failure
+      # means the check itself is broken, which the label must not hide.
+      run: |
+        status=0
+        for m in root mobyclient; do
+          rows=$(.github/scripts/bench-compare.sh allocs/op 0 0 "$BASE/$m.txt" "$HEAD/$m.txt") && rc=0 || rc=$?
+          case $rc in
+          0) ;;
+          1)
+            status=1
+            {
+              echo "### More allocations in $m"
+              echo
+              echo "| Benchmark | Base allocs/op | Head allocs/op |"
+              echo "| --- | ---: | ---: |"
+              echo "$rows"
+            } >> "$GITHUB_STEP_SUMMARY"
+            ;;
+          *) exit "$rc" ;;
+          esac
+        done
+        if [ "$status" != 0 ]; then
+          echo "::error title=More allocations::A benchmark allocates more than on the base branch; the run's summary lists which. Remove the allocations, or add the label allocs-increase-accepted if the increase is intended."
+        fi
+        exit "$status"
+
+  # mongod.Start against the runner's Docker daemon, once for each option
+  # that changes how long a start takes. The benchmark pulls each image
+  # before it starts timing.
+  #
+  # A slower start is a warning, never a failure, because a start's time
+  # varies between runs even on one runner. A label changes nothing here, so
+  # label events skip the job.
+  start:
+    name: mongod.Start
+    if: github.event.action != 'labeled' && github.event.action != 'unlabeled'
+    runs-on: ubuntu-latest
+    # Both runs and the image pulls together take well under this.
+    timeout-minutes: 25
+    env:
+      # A case is flagged when a pull request's median start is slower than
+      # the base branch's by more than both of these. A start checks whether
+      # mongod is ready at growing intervals of up to half a second, so runs
+      # of unchanged code can end one check apart. SLOWER_SECONDS keeps a
+      # short start from being flagged for that alone, and SLOWER_PERCENT
+      # does the same for a long one.
+      SLOWER_PERCENT: 25
+      SLOWER_SECONDS: 0.6
+    steps:
+    - name: Name the result directories
+      run: |
+        echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+        echo "HEAD=$RUNNER_TEMP/head" >> "$GITHUB_ENV"
+
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        fetch-depth: 2
+
+    - name: Set up Go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+
+    - name: Benchmark this commit
+      run: .github/scripts/bench.sh start "$HEAD"
+
+    - name: Benchmark the base branch
+      if: github.event_name == 'pull_request'
+      run: |
+        git worktree add --detach "$RUNNER_TEMP/base-src" HEAD^1
+        cd "$RUNNER_TEMP/base-src"
+        "$GITHUB_WORKSPACE/.github/scripts/bench.sh" start "$BASE"
+
+    - name: Write the summary
+      env:
+        EVENT: ${{ github.event_name }}
+      run: |
+        benchstat() { (cd .github/tools && go tool benchstat "$@"); }
+        {
+          echo "### mongod.Start"
+          echo
+          echo "The time for Start to return, with the image already pulled."
+          echo
+          echo '```'
+          if [ "$EVENT" = pull_request ]; then
+            benchstat base="$BASE/start.txt" head="$HEAD/start.txt"
+          else
+            benchstat "$HEAD/start.txt"
+          fi
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload the raw results
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: bench-start
+        path: ${{ runner.temp }}/head
+        if-no-files-found: error
+
+    - name: Warn if a start got slower
+      if: github.event_name == 'pull_request'
+      # bench-compare.sh exits 1 for a slower start. Any other failure
+      # means the comparison itself is broken, so the step fails.
+      run: |
+        rows=$(.github/scripts/bench-compare.sh sec/op "$SLOWER_PERCENT" "$SLOWER_SECONDS" "$BASE/start.txt" "$HEAD/start.txt") && rc=0 || rc=$?
+        case $rc in
+        0) ;;
+        1)
+          {
+            echo "### Slower starts"
+            echo
+            echo "| Benchmark | Base median ns/op | Head median ns/op |"
+            echo "| --- | ---: | ---: |"
+            echo "$rows"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=Slower start::A start is more than ${SLOWER_PERCENT}% and ${SLOWER_SECONDS}s slower than on the base branch; the run's summary lists which. Times vary between runs, so run the job again before looking for a cause."
+          ;;
+        *) exit "$rc" ;;
+        esac

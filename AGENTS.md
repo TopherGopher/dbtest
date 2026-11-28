@@ -127,7 +127,7 @@ defined in `.claude/agents/`.
 
 1. `gofmt -l .` prints nothing, and `go vet ./...` passes.
 2. `go test -race ./...` passes here and in `mongotest/`, `mongotestv2/`,
-   `mongotest/exporter/` and `mobyclient/`. The integration
+   `mongotest/exporter/`, `mobyclient/` and `pgtest/`. The integration
    tests need a Docker daemon, and fail rather than skip without one.
 3. Reviewers with no context read the change adversarially: a newly
    spawned `tone-reviewer` for the writing, and the experts the change

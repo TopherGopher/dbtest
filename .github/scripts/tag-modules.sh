@@ -9,7 +9,7 @@
 set -euo pipefail
 
 root=github.com/tophergopher/dbtest
-modules="mongotest mongotestv2 mongotest/exporter mobyclient"
+modules="mongotest mongotestv2 mongotest/exporter mobyclient pgtest"
 version=${1:-}
 
 fail() {

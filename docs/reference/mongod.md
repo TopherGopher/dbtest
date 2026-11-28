@@ -212,6 +212,27 @@ A start that gets no answer from the daemon ends at the start timeout, unless
 it is pulling an image: the start timeout does not cover a pull, which has
 its own limit, ten minutes by default; see `WithPullTimeout`.
 
+## How long a start takes
+
+Some options make a start slower, and a suite pays the extra time for every
+container it starts. These are typical times for `Start` to return, with
+the image already pulled. They were measured on a Linux machine with 4 CPUs
+and Docker 29, in November 2026; your times will differ. The
+[benchmark workflow](https://github.com/TopherGopher/dbtest/actions/workflows/bench.yml) has
+current figures from GitHub's runners.
+
+| Options | Time |
+| --- | ---: |
+| No options | 0.5 s |
+| `WithAuth` | 3 s |
+| `WithReplicaSet` | 1 s |
+| `WithReplicaSet` and `WithAuth` | 4 s |
+| `WithMongoImage(ImageAtlasLocal)` | 13.5 s |
+
+With no options, a container that gets a generated password, as described
+in [Who can connect](#who-can-connect), takes as long as one with
+`WithAuth`.
+
 ## Many containers at once
 
 Containers can be started in parallel, and each is its own server with its

@@ -46,6 +46,19 @@ go test ./dockerclient/ -run='^$' -fuzz=FuzzCheckID -fuzztime=30s
 (cd pgtest && go test -run='^$' -fuzz=FuzzDatabaseName -fuzztime=30s)
 ```
 
+To run the benchmarks as CI does, and compare two runs, use the script and
+the pinned `benchstat`. `clients` writes `root.txt` and `mobyclient.txt`, and
+`start` writes `start.txt`; compare the file you need. `benchstat` runs from
+`.github/tools`, so give it absolute paths, such as those `mktemp -d` makes:
+
+```sh
+before=$(mktemp -d) after=$(mktemp -d)
+.github/scripts/bench.sh clients "$before"   # or start, for BenchmarkStart
+# change the code, then
+.github/scripts/bench.sh clients "$after"
+(cd .github/tools && go tool benchstat "$before/root.txt" "$after/root.txt")
+```
+
 ## Known traps
 
 - **A local `go.work` hides version problems.** A workspace resolves the
