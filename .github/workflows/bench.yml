@@ -52,10 +52,14 @@ jobs:
     runs-on: ubuntu-latest
     # Both runs together take under half of this.
     timeout-minutes: 35
-    env:
-      BASE: ${{ runner.temp }}/base
-      HEAD: ${{ runner.temp }}/head
     steps:
+    # The runner context, which holds the temporary directory, cannot be
+    # used in a job's env, so the result directories are set here.
+    - name: Name the result directories
+      run: |
+        echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+        echo "HEAD=$RUNNER_TEMP/head" >> "$GITHUB_ENV"
+
     - name: Check out code into the Go module directory
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -168,8 +172,6 @@ jobs:
     # Both runs and the image pulls together take well under this.
     timeout-minutes: 25
     env:
-      BASE: ${{ runner.temp }}/base
-      HEAD: ${{ runner.temp }}/head
       # A case is flagged when a pull request's median start is slower than
       # the base branch's by more than both of these. A start checks whether
       # mongod is ready at growing intervals of up to half a second, so runs
@@ -179,6 +181,11 @@ jobs:
       SLOWER_PERCENT: 25
       SLOWER_SECONDS: 0.6
     steps:
+    - name: Name the result directories
+      run: |
+        echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+        echo "HEAD=$RUNNER_TEMP/head" >> "$GITHUB_ENV"
+
     - name: Check out code into the Go module directory
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
