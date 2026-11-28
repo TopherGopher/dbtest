@@ -78,12 +78,12 @@ before=$(mktemp -d) after=$(mktemp -d)
   different one.
 - **A module's tests see your uncommitted root changes; its users do not.**
   Each module other than the root has a `replace` pointing at the repository
-  root, so it builds against the root's working tree. The exporter's old
-  path points at `exporter` instead. Its users get only the
+  root, so it builds against the root's working tree. Its users get only the
   root version its `go.mod` requires, so a change that spans the root and a
   module reaches them only once both are released. The release steps below release
   them together. Go ignores `replace` in a module that is a dependency, so the line does
-  no harm in a release.
+  no harm in a release. The exporter's old path has a second `replace`,
+  pointing at `exporter`.
 - **`mongotest` and `mongotestv2` keep copies of the same files:**
   `mongotest.go`, `database.go`, `errors.go` and their tests. A change to one
   belongs in the other, in the same pull request. Each copied file that is
@@ -123,16 +123,18 @@ what it has fetched.
    tag, and publishing it starts the Release workflow
    (`.github/workflows/release.yml`). The workflow checks that the commit is
    on `main`, that `vX.Y.Z` is the highest version tag, that all five
-   modules require it, and that `mongotest/exporter` requires `exporter` at
-   the same version. It then tags those six modules on the same commit,
-   pushes the tags together, and asks the Go module proxy for all seven
-   versions. It does nothing for a pre-release.
+   modules require it, and, while `mongotest/exporter` exists, that it
+   requires `exporter` at the same version. It then tags the modules other
+   than the root on the same commit, pushes the tags together, and asks the
+   Go module proxy for every module's version. It does nothing for a
+   pre-release.
 
 Publish the release as soon as a new module reaches `main`. Until it is
 tagged, `go get` gives its users a pseudo-version of `main`, which requires
 the last root release and may not build against it. Today that holds for
-`pgtest` and `mongotestv2`. `pgtest` cannot build against v0.3.0, which
-has no `postgres` package.
+`pgtest`, `mongotestv2`, `exporter` and `mongotest/exporter`. `pgtest`
+cannot build against v0.3.0, which has no `postgres` package, and
+`mongotest/exporter` requires an `exporter` v0.4.0 that does not exist yet.
 
 If the run fails, its log says which step failed and what to do:
 

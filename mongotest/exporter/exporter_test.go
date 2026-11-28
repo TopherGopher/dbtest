@@ -11,14 +11,14 @@ import (
 	old "github.com/tophergopher/dbtest/mongotest/exporter"
 )
 
-// Code written against the old path keeps building, its values are the new
-// package's, and its errors match either package's ErrExport. The empty
-// database is refused before any connection, so no server is needed.
+// Code written against the old path keeps building and does what the new
+// package does. Nothing here reaches a server.
 func TestCodeForTheOldPathStillWorks(t *testing.T) {
-	var e exporter.Exporter = old.New("mongodb://localhost:27017", "", "people")
+	var e old.Exporter = exporter.New("mongodb://a", "db", "coll")
+	assert.Equal(t, e, old.New("mongodb://a", "db", "coll"), "the old New passes every argument through")
 
-	_, err := e.WriteJSON(context.Background(), io.Discard, old.JSONOptions{Pretty: true})
+	// An empty database is refused before any connection is made.
+	_, err := old.New("mongodb://a", "", "coll").WriteJSON(context.Background(), io.Discard, old.JSONOptions{Pretty: true})
 	require.Error(t, err, "an export with no database must fail")
 	assert.ErrorIs(t, err, old.ErrExport, "callers of the old path check errors against its ErrExport")
-	assert.ErrorIs(t, err, exporter.ErrExport, "an error from the old path matches the new ErrExport")
 }

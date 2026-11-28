@@ -15,6 +15,9 @@ only projects that import it download those tools:
 go get github.com/tophergopher/dbtest/exporter
 ```
 
+If you import `github.com/tophergopher/dbtest/mongotest/exporter`, its old
+path, change the import to this one; nothing else changes.
+
 Pass `New` a connection string, a database and a collection, choose which
 documents to export, then call `WriteJSON` or `WriteCSV`. Here `uri` is the
 server's connection string, such as `c.URI()` for a container `c` from

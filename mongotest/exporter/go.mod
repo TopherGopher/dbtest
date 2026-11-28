@@ -40,8 +40,11 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 )
 
-// Version v0.4.0 of the exporter is tagged by the same release as this
-// module, so until then it comes from the working tree. Go ignores replace
-// lines in a module that another module requires, so a user gets the tagged
-// v0.4.0.
-replace github.com/tophergopher/dbtest/exporter => ../../exporter
+// This module requires exporter v0.4.0, which the same release tags, so
+// inside this repository the exporter comes from the working tree, and so
+// does the root module it requires. Go ignores replace lines in a module that
+// another module requires, so users get the tagged v0.4.0.
+replace (
+	github.com/tophergopher/dbtest => ../..
+	github.com/tophergopher/dbtest/exporter => ../../exporter
+)
