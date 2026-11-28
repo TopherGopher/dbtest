@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// withDatabase returns a connection string that is connString with its
-// database changed to name. It reads either form as pgx and libpq do.
+// withDatabase returns connString with its database changed to name. It
+// reads both forms, URL and keyword/value, as pgx does.
 func withDatabase(connString, name string) string {
 	if isURL(connString) {
 		return urlWithDatabase(connString, name)
@@ -21,7 +21,7 @@ func isURL(s string) bool {
 }
 
 // urlWithDatabase replaces a URL's path with name, and drops any query
-// parameter that would name another database in its place.
+// parameter that names a database, since it would override the path.
 func urlWithDatabase(u, name string) string {
 	end := hostsEnd(u)
 	_, query, _ := strings.Cut(u[end:], "?")
@@ -42,7 +42,10 @@ func hostsEnd(u string) int {
 	}
 	for {
 		if strings.HasPrefix(u[i:], "[") {
-			i += max(strings.IndexByte(u[i:], ']'), 0)
+			// pgx refuses a [ with no ], so only the found case matters.
+			if end := strings.IndexByte(u[i:], ']'); end >= 0 {
+				i += end
+			}
 		}
 		next := strings.IndexAny(u[i:], "/?,")
 		if next < 0 {
@@ -56,9 +59,7 @@ func hostsEnd(u string) int {
 	}
 }
 
-// withoutDatabaseParams drops the parameters a URL's query names its
-// database with. pgx reads both dbname and database, and either overrides
-// the path.
+// withoutDatabaseParams drops the query parameters that name a database.
 func withoutDatabaseParams(query string) string {
 	var kept []string
 	for _, param := range strings.Split(query, "&") {
@@ -69,21 +70,31 @@ func withoutDatabaseParams(query string) string {
 	return strings.Join(kept, "&")
 }
 
-// namesDatabase reports whether a query parameter is dbname or database.
-// pgx trims spaces from a key and decodes it before it reads it.
+// namesDatabase reports whether a query parameter names a database. pgx
+// trims spaces from a key and decodes it before it reads it.
 func namesDatabase(param string) bool {
 	key, _, _ := strings.Cut(param, "=")
 	key, err := url.PathUnescape(strings.Trim(key, " "))
-	return err == nil && (key == "dbname" || key == "database")
+	return err == nil && isDatabaseKey(key)
+}
+
+// isDatabaseKey reports whether pgx reads a key as the database: dbname,
+// or database, which it takes as the same.
+func isDatabaseKey(key string) bool {
+	switch key {
+	case "dbname", "database":
+		return true
+	}
+	return false
 }
 
 // spaces are the characters that separate keyword/value pairs.
 const spaces = " \t\n\r\v\f"
 
-// endKeywordValue returns s ready to have a pair appended. As s is read, an
-// appended pair would otherwise become part of its last value: when that
-// value is empty, as in "host=", or ends in a backslash, which escapes the
-// end of the string.
+// endKeywordValue returns s ready to have a pair appended. Otherwise the
+// appended pair would be read as part of s's last value. That happens when
+// the value is empty, as in "host=", or ends in a backslash, which would
+// escape the space before the new pair.
 func endKeywordValue(s string) string {
 	empty, dangling := lastValue(s)
 	if dangling {
@@ -95,8 +106,9 @@ func endKeywordValue(s string) string {
 	return s
 }
 
-// lastValue reports whether the last value in s is unquoted and empty once
-// any dangling backslash is dropped, and whether it ends in one.
+// lastValue reports whether the last value in s ends in a backslash with
+// nothing after it, and whether it is unquoted and empty once that backslash
+// is dropped.
 func lastValue(s string) (empty, dangling bool) {
 	for {
 		eq := strings.IndexByte(s, '=')
@@ -148,8 +160,9 @@ func unquotedLen(s string) (n int, dangling bool) {
 	return n, false
 }
 
-// quoteValue quotes a keyword/value value, so that it may hold spaces,
-// quotes and backslashes.
-func quoteValue(v string) string {
-	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v) + "'"
-}
+// quoteValue quotes a value for the keyword/value form, so that it may hold
+// spaces, quotes and backslashes.
+func quoteValue(v string) string { return "'" + valueEscaper.Replace(v) + "'" }
+
+// valueEscaper escapes the characters a quoted value cannot hold as they are.
+var valueEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
