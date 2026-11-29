@@ -1,0 +1,62 @@
+package mongod_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/mongod"
+)
+
+// The container lasts as long as the test that asked for it, and is gone
+// once that test ends, without the test removing it.
+func TestRunRemovesTheContainerWhenTheTestEnds(t *testing.T) {
+	m, _ := readyMock(t)
+	t.Run("a test that needs a container", func(t *testing.T) {
+		c := mongod.RunWithOptions(t, mongod.DefaultOptions().WithDocker(m))
+		require.NotNil(t, c, "Run hands back the running container")
+		assert.Empty(t, m.CallsTo("ContainerRemove"), "the container lasts while the test runs")
+	})
+	assert.Len(t, m.CallsTo("ContainerRemove"), 1, "the container is removed when the test ends")
+}
+
+// A start that fails stops the test there, carrying the reason, so the test
+// never goes on with no container.
+func TestRunFailsTheTestWhenTheStartFails(t *testing.T) {
+	refused := errors.New("the daemon refused the create")
+	m, _ := readyMock(t)
+	m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
+		return "", nil, refused
+	}
+	tb := &testStandIn{TB: t}
+
+	returned := false
+	inGoroutine(func() {
+		mongod.RunWithOptions(tb, mongod.DefaultOptions().WithDocker(m))
+		returned = true
+	})
+
+	assert.True(t, tb.stopped, "a failed start stops the test")
+	assert.False(t, returned, "the test goes no further than the failed start")
+	assert.ErrorIs(t, tb.failure(), refused, "the failure carries why the start failed")
+}
+
+// A container that could not be removed fails the test, so it is not left
+// running unnoticed.
+func TestRunReportsAContainerThatCouldNotBeRemoved(t *testing.T) {
+	refused := errors.New("the daemon refused the removal")
+	m, _ := readyMock(t)
+	m.ContainerRemoveFunc = func(context.Context, string, dockerclient.RemoveOptions) error {
+		return refused
+	}
+	tb := &testStandIn{TB: t}
+	inGoroutine(func() { mongod.RunWithOptions(tb, mongod.DefaultOptions().WithDocker(m)) })
+	require.NoError(t, tb.failure(), "the start itself succeeds")
+
+	tb.end()
+
+	assert.ErrorIs(t, tb.failure(), refused, "the test fails with why the container stayed")
+}

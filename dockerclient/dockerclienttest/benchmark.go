@@ -12,7 +12,7 @@ import (
 
 // BenchFactory returns a client for a benchmark, with the test image already
 // pulled where that is possible, so the measured loop is the call itself.
-type BenchFactory func(b *testing.B) dockerclient.Client
+type BenchFactory func(tb testing.TB) dockerclient.Client
 
 // Benchmarks measures every call in the interface, so implementations can be
 // compared on the same scale. Run it from each implementation:
@@ -260,7 +260,7 @@ func benchConfig() dockerclient.ContainerConfig {
 }
 
 // benchArchive builds a tar archive of the given payload size.
-func benchArchive(b *testing.B, size int) []byte {
+func benchArchive(b testing.TB, size int) []byte {
 	b.Helper()
 	var buf bytes.Buffer
 	tw := newTarWriter(&buf)

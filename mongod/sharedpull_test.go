@@ -34,7 +34,7 @@ func (h *heldPull) letGo() { h.once.Do(func() { close(h.release) }) }
 // pullMock is a mocked daemon whose address is the test's own. Pulls in
 // progress are shared across the process by daemon address, so this keeps
 // a pull one test leaves behind from being joined by the next.
-func pullMock(t *testing.T) *dockermock.Mock {
+func pullMock(t testing.TB) *dockermock.Mock {
 	t.Setenv(mongod.EnvImages, "") // CI sets it for the integration tests
 	t.Cleanup(mongod.ForgetSpentLimits)
 	return &dockermock.Mock{HostFunc: t.Name}
@@ -43,7 +43,7 @@ func pullMock(t *testing.T) *dockermock.Mock {
 // holdPulls makes m's pulls wait for the test, and its image missing until
 // one succeeds, so that a caller arriving late finds the image and pulls
 // nothing. The pulls are let go when the test ends, if not before.
-func holdPulls(t *testing.T, m *dockermock.Mock) *heldPull {
+func holdPulls(t testing.TB, m *dockermock.Mock) *heldPull {
 	if m.HostFunc == nil {
 		m.HostFunc = t.Name
 	}
@@ -80,7 +80,7 @@ func holdPulls(t *testing.T, m *dockermock.Mock) *heldPull {
 
 // waitForWaiters waits until n callers are waiting on the pull of image
 // from m's daemon.
-func waitForWaiters(t *testing.T, m *dockermock.Mock, image string, n int) {
+func waitForWaiters(t testing.TB, m *dockermock.Mock, image string, n int) {
 	t.Helper()
 	require.Eventually(t, func() bool { return mongod.PullWaiters(m.Host(), image) == n }, 10*time.Second, time.Millisecond,
 		"%d callers should be waiting on one pull of %s", n, image)
@@ -94,7 +94,7 @@ func pullInBackground(ctx context.Context, opts mongod.Options) <-chan error {
 }
 
 // receive returns the next error from done, failing rather than hanging.
-func receive(t *testing.T, done <-chan error) error {
+func receive(t testing.TB, done <-chan error) error {
 	t.Helper()
 	select {
 	case err := <-done:
@@ -272,7 +272,7 @@ func TestTheCallerThatStartedAPullCanLeaveWithoutFailingTheOthers(t *testing.T) 
 }
 
 // waitForPulls waits until n pulls have begun on held's daemon.
-func waitForPulls(t *testing.T, held *heldPull, n int) {
+func waitForPulls(t testing.TB, held *heldPull, n int) {
 	t.Helper()
 	for range n {
 		select {

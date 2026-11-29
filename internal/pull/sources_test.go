@@ -32,7 +32,7 @@ var (
 // bySource is a daemon that has no image and answers each pull by the
 // registry the reference names: the error for the first prefix it starts
 // with, or success if none matches.
-func bySource(t *testing.T, failures map[string]error) *dockermock.Mock {
+func bySource(t testing.TB, failures map[string]error) *dockermock.Mock {
 	t.Cleanup(ForgetSpentLimits)
 	SetWait(t, func(context.Context, time.Duration) error { return nil })
 	return &dockermock.Mock{

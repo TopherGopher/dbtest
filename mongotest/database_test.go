@@ -17,14 +17,14 @@ import (
 
 // insertInto writes one document to a database, which is what makes the
 // server create it.
-func insertInto(t *testing.T, db *mongo.Database) {
+func insertInto(t testing.TB, db *mongo.Database) {
 	t.Helper()
 	_, err := db.Collection("people").InsertOne(context.Background(), bson.M{"name": "Diana"})
 	require.NoError(t, err, "the server accepts a write to the test's database")
 }
 
 // databaseExists asks the server whether it has a database of that name.
-func databaseExists(t *testing.T, client *mongo.Client, name string) bool {
+func databaseExists(t testing.TB, client *mongo.Client, name string) bool {
 	t.Helper()
 	names, err := client.ListDatabaseNames(context.Background(), bson.M{"name": name})
 	require.NoError(t, err, "the server lists its databases")

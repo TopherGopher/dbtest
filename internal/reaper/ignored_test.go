@@ -63,7 +63,7 @@ func TestIgnoredSignalsAreLeftIgnored(t *testing.T) {
 }
 
 // buildIgnoreHelper compiles the helper for this test.
-func buildIgnoreHelper(t *testing.T) string {
+func buildIgnoreHelper(t testing.TB) string {
 	t.Helper()
 	return buildProgram(t, "github.com/tophergopher/dbtest/internal/ignorehelper")
 }

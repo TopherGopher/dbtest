@@ -54,7 +54,7 @@ var (
 // seeded returns the URI of a server holding five documents in app.people,
 // n from 1 to 5. The tests only read, so they share one server. They need a
 // Docker daemon, and fail rather than skip without one.
-func seeded(t *testing.T) string {
+func seeded(t testing.TB) string {
 	t.Helper()
 	seedOnce.Do(func() { seedURI, seedErr = seed() })
 	require.NoError(t, seedErr, "exporter integration: cannot start and seed mongod; is a Docker daemon reachable?")
@@ -90,7 +90,7 @@ func TestMain(m *testing.M) {
 }
 
 // firstDocument decodes the first line of JSON output.
-func firstDocument(t *testing.T, out *bytes.Buffer) map[string]any {
+func firstDocument(t testing.TB, out *bytes.Buffer) map[string]any {
 	t.Helper()
 	line, _, _ := strings.Cut(out.String(), "\n")
 	var doc map[string]any

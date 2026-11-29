@@ -51,7 +51,7 @@ func (into *copied) record(dir string, files []dockerclient.File) (tls.Certifica
 }
 
 // file returns the copied file a path inside the container names.
-func (into *copied) file(t *testing.T, pathInContainer string) []byte {
+func (into *copied) file(t testing.TB, pathInContainer string) []byte {
 	t.Helper()
 	into.mu.Lock()
 	defer into.mu.Unlock()
@@ -78,13 +78,13 @@ func recordingCopies(m *dockermock.Mock, serve func(tls.Certificate)) *copied {
 // tlsMock is readyMock for a container started with TLS: once the start
 // copies its certificate in, the stand-in for mongod answers over TLS with
 // it, as mongod would.
-func tlsMock(t *testing.T) (*dockermock.Mock, *copied) {
+func tlsMock(t testing.TB) (*dockermock.Mock, *copied) {
 	t.Helper()
 	return tlsMockServing(t, enforcingMongod)
 }
 
 // tlsMockServing is tlsMock with the given stand-in for mongod.
-func tlsMockServing(t *testing.T, standIn func(net.Conn)) (*dockermock.Mock, *copied) {
+func tlsMockServing(t testing.TB, standIn func(net.Conn)) (*dockermock.Mock, *copied) {
 	t.Helper()
 	m, _ := readyMock(t)
 	var mu sync.Mutex
@@ -106,7 +106,7 @@ func tlsMockServing(t *testing.T, standIn func(net.Conn)) (*dockermock.Mock, *co
 }
 
 // tlsListenerPort serves mongod's answer over TLS with a certificate.
-func tlsListenerPort(t *testing.T, pair tls.Certificate, standIn func(net.Conn)) int {
+func tlsListenerPort(t testing.TB, pair tls.Certificate, standIn func(net.Conn)) int {
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{pair}})
 	if err != nil {
 		t.Errorf("the stand-in for mongod cannot listen: %v", err)
@@ -118,13 +118,13 @@ func tlsListenerPort(t *testing.T, pair tls.Certificate, standIn func(net.Conn))
 }
 
 // startTLS starts a container with TLS against a mocked daemon.
-func startTLS(t *testing.T, m *dockermock.Mock, opts mongod.Options) *mongod.Container {
+func startTLS(t testing.TB, m *dockermock.Mock, opts mongod.Options) *mongod.Container {
 	t.Helper()
 	return mustStart(t, m, opts.WithTLS().WithStartTimeout(tlsStartTimeout))
 }
 
 // firstCertificate parses the first certificate in a PEM file.
-func firstCertificate(t *testing.T, pemFile []byte) *x509.Certificate {
+func firstCertificate(t testing.TB, pemFile []byte) *x509.Certificate {
 	t.Helper()
 	for block, rest := pem.Decode(pemFile); block != nil; block, rest = pem.Decode(rest) {
 		if block.Type == "CERTIFICATE" {
@@ -139,7 +139,7 @@ func firstCertificate(t *testing.T, pemFile []byte) *x509.Certificate {
 
 // signedBy reports whether the server certificate in one file is signed by
 // the CA in another, for a name.
-func signedBy(t *testing.T, serverPEM, caPEM []byte, name string) error {
+func signedBy(t testing.TB, serverPEM, caPEM []byte, name string) error {
 	t.Helper()
 	roots := x509.NewCertPool()
 	roots.AddCert(firstCertificate(t, caPEM))

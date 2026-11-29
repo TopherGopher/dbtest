@@ -17,18 +17,18 @@ func TestARefusedImageNamesWhereItCameFrom(t *testing.T) {
 	const notAReference = "mongo:8:0"
 	cases := []struct {
 		source string
-		refuse func(t *testing.T) error
+		refuse func(t testing.TB) error
 	}{
-		{"WithImage", func(*testing.T) error {
+		{"WithImage", func(testing.TB) error {
 			_, err := newConfig(DefaultOptions().WithImage(notAReference))
 			return err
 		}},
-		{EnvImage, func(t *testing.T) error {
+		{EnvImage, func(t testing.TB) error {
 			t.Setenv(EnvImage, notAReference)
 			_, err := newConfig(DefaultOptions())
 			return err
 		}},
-		{"ParseMongoImage", func(*testing.T) error {
+		{"ParseMongoImage", func(testing.TB) error {
 			_, err := ParseMongoImage(notAReference)
 			return err
 		}},

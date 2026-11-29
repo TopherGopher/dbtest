@@ -107,7 +107,7 @@ func TestADisabledHandlerLeavesTheSignalToTheProgram(t *testing.T) {
 }
 
 // readLine reads the helper's next line, or fails rather than hanging.
-func readLine(t *testing.T, r *bufio.Reader) string {
+func readLine(t testing.TB, r *bufio.Reader) string {
 	t.Helper()
 	lines := make(chan string, 1)
 	go func() {
@@ -124,7 +124,7 @@ func readLine(t *testing.T, r *bufio.Reader) string {
 }
 
 // waitForExit waits for the helper to end, or fails rather than hanging.
-func waitForExit(t *testing.T, cmd *exec.Cmd) *os.ProcessState {
+func waitForExit(t testing.TB, cmd *exec.Cmd) *os.ProcessState {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()

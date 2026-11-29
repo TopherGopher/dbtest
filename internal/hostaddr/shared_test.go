@@ -101,7 +101,7 @@ func FuzzContainerIDFromMountinfo(f *testing.F) {
 
 // fakeDaemon returns a Fake holding this process's container, created with
 // network mode mode and started, and the address the Fake gave it there.
-func fakeDaemon(t *testing.T, mode string) (*dockermock.Fake, string, string) {
+func fakeDaemon(t testing.TB, mode string) (*dockermock.Fake, string, string) {
 	t.Helper()
 	ctx := context.Background()
 	fake := dockermock.NewFake()

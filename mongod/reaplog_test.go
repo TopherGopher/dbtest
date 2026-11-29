@@ -87,7 +87,7 @@ func TestAContainerLeftAfterASignalIsLoggedToItsStartsLogger(t *testing.T) {
 }
 
 // nextRecord returns the next record, or fails rather than hanging.
-func nextRecord(t *testing.T, records <-chan logRecord) logRecord {
+func nextRecord(t testing.TB, records <-chan logRecord) logRecord {
 	t.Helper()
 	select {
 	case r, ok := <-records:
@@ -101,7 +101,7 @@ func nextRecord(t *testing.T, records <-chan logRecord) logRecord {
 
 // recordsUntilClosed passes on records until the helper's stdout closes,
 // failing the test if that takes too long.
-func recordsUntilClosed(t *testing.T, records <-chan logRecord) <-chan logRecord {
+func recordsUntilClosed(t testing.TB, records <-chan logRecord) <-chan logRecord {
 	t.Helper()
 	out := make(chan logRecord, 16)
 	timeout := time.After(time.Minute)

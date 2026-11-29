@@ -15,6 +15,13 @@
 // [Container.URI] to whichever one you use. For a pgx pool and a *sql.DB
 // already connected, use github.com/tophergopher/dbtest/pgtest instead.
 //
+// In a test, call [Run] instead. It fails the test if the start fails, and
+// removes the container when the test ends:
+//
+//	c := postgres.Run(t)
+//
+// [RunWithOptions] takes the same options as [StartWithOptions].
+//
 // # Options
 //
 // [StartWithOptions] takes [Options], built by chaining With methods onto

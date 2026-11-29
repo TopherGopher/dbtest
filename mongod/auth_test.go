@@ -133,7 +133,7 @@ type keyFile struct {
 
 // startRecordingKeyFile starts a container and returns any key file copied
 // into it. imageUser is the user the image declares.
-func startRecordingKeyFile(t *testing.T, imageUser string, opts mongod.Options) (*dockermock.Mock, []keyFile) {
+func startRecordingKeyFile(t testing.TB, imageUser string, opts mongod.Options) (*dockermock.Mock, []keyFile) {
 	t.Helper()
 	m, _ := authMock(t)
 	m.ImageInspectFunc = func(context.Context, string) (dockerclient.ImageInspect, error) {

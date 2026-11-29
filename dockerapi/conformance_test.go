@@ -33,15 +33,11 @@ func newConformanceClient(tb testing.TB) dockerclient.Client {
 // shares, so swapping it for mobyclient or a double changes nothing a caller
 // can observe.
 func TestConformance(t *testing.T) {
-	dockerclienttest.Conformance(t, func(t *testing.T) dockerclient.Client {
-		return newConformanceClient(t)
-	})
+	dockerclienttest.Conformance(t, newConformanceClient)
 }
 
 // BenchmarkClient measures the calls in the interface on the same scale as
 // every other implementation.
 func BenchmarkClient(b *testing.B) {
-	dockerclienttest.Benchmarks(b, func(b *testing.B) dockerclient.Client {
-		return newConformanceClient(b)
-	})
+	dockerclienttest.Benchmarks(b, newConformanceClient)
 }

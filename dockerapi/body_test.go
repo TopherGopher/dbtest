@@ -12,7 +12,7 @@ import (
 )
 
 // captureBody answers every request and records what arrived.
-func captureBody(t *testing.T, got *[]byte, ct *string) func(*http.Request) (*http.Response, error) {
+func captureBody(t testing.TB, got *[]byte, ct *string) func(*http.Request) (*http.Response, error) {
 	t.Helper()
 	return func(r *http.Request) (*http.Response, error) {
 		if r.Body != nil {

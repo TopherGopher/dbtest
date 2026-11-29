@@ -35,7 +35,7 @@ var clientsFromEnv = map[string]func() (dockerclient.Client, error){
 
 // closedPort returns a TCP address in DOCKER_HOST form where nothing
 // listens.
-func closedPort(t *testing.T) string {
+func closedPort(t testing.TB) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err, "reserving a port")
@@ -46,7 +46,7 @@ func closedPort(t *testing.T) string {
 
 // staleSocket returns the DOCKER_HOST address of a Unix socket file with
 // nothing listening on it, as a stopped daemon can leave behind.
-func staleSocket(t *testing.T) string {
+func staleSocket(t testing.TB) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("Docker on Windows listens on a named pipe, not a Unix socket")
@@ -67,7 +67,7 @@ func staleSocket(t *testing.T) string {
 // A daemon that cannot be reached is reported as ErrConnectionFailed by
 // either client, never as a daemon that answered badly.
 func TestAnUnreachableDaemonIsAConnectionFailure(t *testing.T) {
-	cases := map[string]func(t *testing.T) string{
+	cases := map[string]func(t testing.TB) string{
 		"a TCP port where nothing listens":  closedPort,
 		"a socket with no daemon behind it": staleSocket,
 	}
@@ -118,7 +118,7 @@ func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) { ret
 // failingMobyClient returns a mobyclient.Client whose every request fails
 // in the transport with err, so the moby client decorates err exactly as it
 // would a real one.
-func failingMobyClient(t *testing.T, err error) *mobyclient.Client {
+func failingMobyClient(t testing.TB, err error) *mobyclient.Client {
 	t.Helper()
 	moby, mErr := mobydocker.New(
 		mobydocker.WithHost("unix:///var/run/docker.sock"),
@@ -169,7 +169,7 @@ func TestAFailedRequestIsNotAConnectionFailure(t *testing.T) {
 // failingClients returns each client with every request failing in the
 // transport with err, and the API version pinned so that no version request
 // fails first.
-func failingClients(t *testing.T, err error) map[string]dockerclient.Client {
+func failingClients(t testing.TB, err error) map[string]dockerclient.Client {
 	t.Helper()
 	stdlib, sErr := dockerapi.New(
 		dockerapi.WithHost("unix:///var/run/docker.sock"),
@@ -255,7 +255,7 @@ func TestADaemonErrorThatMentionsAConnectionIsTheDaemons(t *testing.T) {
 // tlsAlertServer is a TLS port that is not served by Go's HTTP server: it
 // answers anything with a TLS alert record and hangs up. It returns its
 // address in DOCKER_HOST form.
-func tlsAlertServer(t *testing.T) string {
+func tlsAlertServer(t testing.TB) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err, "listening for the client")
@@ -282,7 +282,7 @@ func tlsAlertServer(t *testing.T) string {
 // Plain HTTP sent to a daemon that only accepts TLS never reaches its API,
 // so it is a connection failure, whichever way the TLS port answers.
 func TestPlainHTTPToATLSDaemonIsAConnectionFailure(t *testing.T) {
-	cases := map[string]func(t *testing.T) string{
+	cases := map[string]func(t testing.TB) string{
 		"Go's HTTP server answers with 400": tlsServer,
 		"the port answers with a TLS alert": tlsAlertServer,
 	}
@@ -305,7 +305,7 @@ func TestPlainHTTPToATLSDaemonIsAConnectionFailure(t *testing.T) {
 
 // refusingProxy is a socket proxy that refuses every request with status 403
 // and body. It returns its address in DOCKER_HOST form.
-func refusingProxy(t *testing.T, contentType, body string) string {
+func refusingProxy(t testing.TB, contentType, body string) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if contentType != "" {

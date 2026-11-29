@@ -65,7 +65,7 @@ func TestIntegrationAStartInAContainerUsesItsNetwork(t *testing.T) {
 
 // buildLinuxProgram compiles pkg as a static Linux binary, so it runs in any
 // container image.
-func buildLinuxProgram(t *testing.T, pkg string) string {
+func buildLinuxProgram(t testing.TB, pkg string) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), filepath.Base(pkg))
 	build := exec.Command("go", "build", "-o", binary, pkg)
@@ -77,7 +77,7 @@ func buildLinuxProgram(t *testing.T, pkg string) string {
 
 // dockerCLI runs the docker CLI against the daemon the tests use and returns
 // what it printed, trimmed.
-func dockerCLI(t *testing.T, args ...string) string {
+func dockerCLI(t testing.TB, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("docker", args...)
 	cmd.Stderr = os.Stderr

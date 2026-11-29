@@ -107,8 +107,8 @@ func (c *Container) uri(password string) string {
 // as stopped. If the daemon refuses, or ctx ends while Stop is waiting, Stop
 // returns the error and can be called again.
 //
-// A context that has already ended still removes the container, so
-// t.Cleanup(func() { c.Stop(t.Context()) }) works.
+// A context that has already ended still removes the container. In a test,
+// [Run] calls Stop when the test ends, and fails the test if it cannot.
 func (c *Container) Stop(ctx context.Context) error {
 	if c == nil {
 		return nil

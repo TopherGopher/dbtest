@@ -21,7 +21,7 @@ import (
 // and fail rather than skip without one.
 
 // insertAndFind writes a document through a client and reads it back.
-func insertAndFind(t *testing.T, client *mongo.Client) {
+func insertAndFind(t testing.TB, client *mongo.Client) {
 	t.Helper()
 	ctx := context.Background()
 	coll := client.Database("mongotest").Collection("people")
@@ -32,7 +32,7 @@ func insertAndFind(t *testing.T, client *mongo.Client) {
 }
 
 // containerExists asks the docker CLI whether a container is still there.
-func containerExists(t *testing.T, id string) bool {
+func containerExists(t testing.TB, id string) bool {
 	t.Helper()
 	out, err := exec.Command("docker", "ps", "-aq", "--no-trunc", "--filter", "id="+id).Output()
 	require.NoError(t, err, "the docker CLI lists containers")

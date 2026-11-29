@@ -165,7 +165,7 @@ func ignoredByGo(name string) bool {
 }
 
 // docsGoBlocks returns every fenced block of Go on the site's pages.
-func docsGoBlocks(t *testing.T) []goBlock {
+func docsGoBlocks(t testing.TB) []goBlock {
 	t.Helper()
 	var blocks []goBlock
 	err := filepath.WalkDir("docs", func(path string, d fs.DirEntry, err error) error {

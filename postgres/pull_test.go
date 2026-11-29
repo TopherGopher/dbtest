@@ -20,7 +20,7 @@ var rateLimited = &dockerclient.PullError{Ref: "docker.io/library/postgres:18",
 
 // pullMock is readyMock for a daemon that lacks every image, on an address
 // of its own, so that no other test shares its pulls.
-func pullMock(t *testing.T) *dockermock.Mock {
+func pullMock(t testing.TB) *dockermock.Mock {
 	t.Helper()
 	t.Setenv(postgres.EnvImages, "") // CI sets it for the integration tests
 	t.Cleanup(pull.ForgetSpentLimits)
@@ -102,7 +102,7 @@ func TestAPullThatRunsOutOfTimeSaysSo(t *testing.T) {
 }
 
 // assertPullTimedOut checks the error of a pull cut short by its timeout.
-func assertPullTimedOut(t *testing.T, err error) {
+func assertPullTimedOut(t testing.TB, err error) {
 	t.Helper()
 	var failed *postgres.StartError
 	require.ErrorAs(t, err, &failed, "the error names the step that failed")
@@ -125,7 +125,7 @@ func TestPullImageAfterTheCallerGaveUpPullsNothing(t *testing.T) {
 }
 
 // lastCreate returns the name and request of the last container created.
-func lastCreate(t *testing.T, m *dockermock.Mock) (string, dockerclient.ContainerConfig) {
+func lastCreate(t testing.TB, m *dockermock.Mock) (string, dockerclient.ContainerConfig) {
 	t.Helper()
 	calls := m.CallsTo("ContainerCreate")
 	require.NotEmpty(t, calls, "a container is created")

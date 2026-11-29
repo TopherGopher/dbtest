@@ -22,7 +22,7 @@ var rateLimited = &dockerclient.PullError{Ref: hubImage,
 
 // limitedMock is a daemon that has no image, whose Docker Hub pulls the rate
 // limit refuses, and whose mirror pulls end as mirror decides.
-func limitedMock(t *testing.T, mirror func(ctx context.Context) error) *dockermock.Mock {
+func limitedMock(t testing.TB, mirror func(ctx context.Context) error) *dockermock.Mock {
 	t.Cleanup(ForgetSpentLimits)
 	SetWait(t, func(context.Context, time.Duration) error { return nil })
 	return &dockermock.Mock{
@@ -39,7 +39,7 @@ func limitedMock(t *testing.T, mirror func(ctx context.Context) error) *dockermo
 	}
 }
 
-func rememberedUntil(t *testing.T, host string) time.Time {
+func rememberedUntil(t testing.TB, host string) time.Time {
 	t.Helper()
 	pulls.Lock()
 	defer pulls.Unlock()

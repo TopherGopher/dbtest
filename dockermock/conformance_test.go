@@ -12,7 +12,7 @@ import (
 // A double that behaves differently from the thing it stands in for is worse
 // than no double at all, so this is the test that keeps it honest.
 func TestFakeConformance(t *testing.T) {
-	dockerclienttest.Conformance(t, func(t *testing.T) dockerclient.Client {
+	dockerclienttest.Conformance(t, func(testing.TB) dockerclient.Client {
 		f := dockermock.NewFake()
 		f.ImageUser, f.Health = dockerclienttest.TestImageUser, dockerclienttest.TestImageHealth
 		f.Log, f.ErrLog = dockerclienttest.TestContainerLog, dockerclienttest.TestContainerErrLog
@@ -24,7 +24,7 @@ func TestFakeConformance(t *testing.T) {
 // which is the floor: whatever a client costs above this is its own work
 // rather than the interface's.
 func BenchmarkFake(b *testing.B) {
-	dockerclienttest.Benchmarks(b, func(b *testing.B) dockerclient.Client {
+	dockerclienttest.Benchmarks(b, func(testing.TB) dockerclient.Client {
 		return dockermock.NewFake()
 	})
 }

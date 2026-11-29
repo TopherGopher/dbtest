@@ -74,13 +74,13 @@ func TestIntegrationSignalReapsAndStillDies(t *testing.T) {
 }
 
 // buildHelper compiles the helper once per test run.
-func buildHelper(t *testing.T) string {
+func buildHelper(t testing.TB) string {
 	t.Helper()
 	return buildProgram(t, "github.com/tophergopher/dbtest/internal/reaphelper")
 }
 
 // containerFromHelper reads the line the helper prints once its container is up.
-func containerFromHelper(t *testing.T, stdout interface{ Read([]byte) (int, error) }) (id, name string) {
+func containerFromHelper(t testing.TB, stdout interface{ Read([]byte) (int, error) }) (id, name string) {
 	t.Helper()
 	// Generous: the first run of the day may be pulling the image.
 	text := firstLine(t, stdout, 4*time.Minute)
@@ -92,7 +92,7 @@ func containerFromHelper(t *testing.T, stdout interface{ Read([]byte) (int, erro
 // firstLine reads one line from a helper's stdout, or fails rather than
 // hanging. Every helper in this package announces itself on one line before
 // there is anything worth signalling it about.
-func firstLine(t *testing.T, stdout interface{ Read([]byte) (int, error) }, timeout time.Duration) string {
+func firstLine(t testing.TB, stdout interface{ Read([]byte) (int, error) }, timeout time.Duration) string {
 	t.Helper()
 	type line struct {
 		text string
@@ -119,7 +119,7 @@ func firstLine(t *testing.T, stdout interface{ Read([]byte) (int, error) }, time
 }
 
 // waitFor waits for the process to end, or fails the test rather than hanging.
-func waitFor(t *testing.T, cmd *exec.Cmd, timeout time.Duration) *os.ProcessState {
+func waitFor(t testing.TB, cmd *exec.Cmd, timeout time.Duration) *os.ProcessState {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -139,7 +139,7 @@ func waitFor(t *testing.T, cmd *exec.Cmd, timeout time.Duration) *os.ProcessStat
 }
 
 // liveDocker returns a client for the real daemon, or fails with guidance.
-func liveDocker(t *testing.T) dockerclient.Client {
+func liveDocker(t testing.TB) dockerclient.Client {
 	t.Helper()
 	client, err := dockerapi.FromEnv()
 	require.NoError(t, err, "no Docker client; set DOCKER_HOST to a running daemon")

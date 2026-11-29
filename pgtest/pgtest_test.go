@@ -18,7 +18,7 @@ import (
 
 // writeAndRead creates a table through db, writes a row through pool, and
 // reads it back through db, so both clients are shown to reach one server.
-func writeAndRead(t *testing.T, db *sql.DB, pool *pgxpool.Pool) {
+func writeAndRead(t testing.TB, db *sql.DB, pool *pgxpool.Pool) {
 	t.Helper()
 	ctx := context.Background()
 	_, err := db.ExecContext(ctx, "CREATE TABLE people (name text)")

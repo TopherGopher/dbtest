@@ -43,7 +43,7 @@ const ownProcess = "REAPER_TEST_OWN_PROCESS"
 // back for SIGINT: the signal stays ignored by the operating system, and
 // every process started afterwards inherits that, so helper processes that
 // other tests send SIGINT to would never die.
-func inOwnProcess(t *testing.T) bool {
+func inOwnProcess(t testing.TB) bool {
 	t.Helper()
 	if marker := os.Getenv(ownProcess); marker != "" {
 		// In a cleanup, so a copy that skips the test does not count as

@@ -86,7 +86,7 @@ type helper struct {
 
 // startStuckHelper starts the helper and waits until it is ready to be
 // signalled. The helper is killed, if still running, when the test ends.
-func startStuckHelper(t *testing.T, timeout time.Duration) *helper {
+func startStuckHelper(t testing.TB, timeout time.Duration) *helper {
 	t.Helper()
 	// A pipe of the test's own, rather than StdoutPipe, so that Wait can run
 	// while the lines are still being read.
@@ -130,7 +130,7 @@ func readLines(r io.Reader) <-chan string {
 }
 
 // waitForLine fails the test unless the next line the helper prints is want.
-func (h *helper) waitForLine(t *testing.T, want string) {
+func (h *helper) waitForLine(t testing.TB, want string) {
 	t.Helper()
 	select {
 	case got, ok := <-h.lines:
@@ -142,7 +142,7 @@ func (h *helper) waitForLine(t *testing.T, want string) {
 }
 
 // waitForExit waits for the helper to end, or fails rather than hanging.
-func (h *helper) waitForExit(t *testing.T, timeout time.Duration) *os.ProcessState {
+func (h *helper) waitForExit(t testing.TB, timeout time.Duration) *os.ProcessState {
 	t.Helper()
 	select {
 	case <-h.exited:
@@ -155,7 +155,7 @@ func (h *helper) waitForExit(t *testing.T, timeout time.Duration) *os.ProcessSta
 
 // signalOf returns the signal the process died of, failing the test if it
 // exited instead.
-func signalOf(t *testing.T, state *os.ProcessState) syscall.Signal {
+func signalOf(t testing.TB, state *os.ProcessState) syscall.Signal {
 	t.Helper()
 	status, ok := state.Sys().(syscall.WaitStatus)
 	require.True(t, ok, "this test is unix-only, where a wait status shows a signal death")

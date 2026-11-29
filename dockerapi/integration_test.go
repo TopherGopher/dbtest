@@ -33,7 +33,7 @@ func integrationImage() string {
 	return "public.ecr.aws/docker/library/mongo:8"
 }
 
-func freePort(t *testing.T) int {
+func freePort(t testing.TB) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err, "reserving a free loopback port")

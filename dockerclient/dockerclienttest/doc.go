@@ -5,19 +5,21 @@
 //
 // An implementation runs both from its own test file:
 //
+//	func newClient(tb testing.TB) dockerclient.Client {
+//		d := dockermock.NewDaemon()
+//		tb.Cleanup(d.Close)
+//		d.ServeFake(conformanceFake())
+//		c, err := dockerapi.New(dockerapi.WithHost(d.Host()))
+//		require.NoError(tb, err)
+//		return c
+//	}
+//
 //	func TestConformance(t *testing.T) {
-//		dockerclienttest.Conformance(t, func(t *testing.T) dockerclient.Client {
-//			d := dockermock.NewDaemon()
-//			t.Cleanup(d.Close)
-//			d.ServeFake(conformanceFake())
-//			c, err := dockerapi.New(dockerapi.WithHost(d.Host()))
-//			require.NoError(t, err)
-//			return c
-//		})
+//		dockerclienttest.Conformance(t, newClient)
 //	}
 //
 //	func BenchmarkClient(b *testing.B) {
-//		dockerclienttest.Benchmarks(b, func(b *testing.B) dockerclient.Client { ... })
+//		dockerclienttest.Benchmarks(b, newClient)
 //	}
 //
 // The daemon behind the client must report the user, the health check and

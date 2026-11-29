@@ -33,7 +33,7 @@ import (
 // clearDockerEnv empties every variable that steers discovery and points
 // DOCKER_CONFIG at an empty directory, which it returns, so that only what
 // a test sets is seen.
-func clearDockerEnv(t *testing.T) string {
+func clearDockerEnv(t testing.TB) string {
 	t.Helper()
 	for _, name := range []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_API_VERSION", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY"} {
 		t.Setenv(name, "")
@@ -45,14 +45,14 @@ func clearDockerEnv(t *testing.T) string {
 
 // writeContext saves a docker context named name, reaching host, in the
 // config directory, as `docker context create` does.
-func writeContext(t *testing.T, configDir, name, host string) {
+func writeContext(t testing.TB, configDir, name, host string) {
 	t.Helper()
 	writeContextMeta(t, configDir, name, `{"Name":"`+name+`","Endpoints":{"docker":{"Host":"`+host+`"}}}`)
 }
 
 // writeContextMeta saves meta as the meta.json of the docker context named
 // name.
-func writeContextMeta(t *testing.T, configDir, name, meta string) {
+func writeContextMeta(t testing.TB, configDir, name, meta string) {
 	t.Helper()
 	sum := sha256.Sum256([]byte(name))
 	dir := filepath.Join(configDir, "contexts", "meta", hex.EncodeToString(sum[:]))
@@ -183,7 +183,7 @@ func TestDockerCertPathWithoutItsFilesIsAnInvalidArgument(t *testing.T) {
 // writeClientCerts writes a ca.pem, cert.pem and key.pem that have nothing
 // to do with the server's certificate, so the server is trusted only when
 // verification is off.
-func writeClientCerts(t *testing.T) string {
+func writeClientCerts(t testing.TB) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err, "generating a key")
@@ -250,7 +250,7 @@ func TestDockerCertPathAloneDoesNotTurnTLSOn(t *testing.T) {
 
 // tlsServer is a daemon double that speaks only TLS, with a certificate no
 // test CA signed. It returns the server's address in DOCKER_HOST form.
-func tlsServer(t *testing.T) string {
+func tlsServer(t testing.TB) string {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -316,21 +316,21 @@ func TestAnHTTPSHostIsReachedOverTLS(t *testing.T) {
 func TestARefusedSettingIsNamed(t *testing.T) {
 	cases := []struct {
 		name     string
-		setup    func(t *testing.T)
+		setup    func(t testing.TB)
 		opts     []mobyclient.Option
 		argument string
 	}{
-		{"a malformed host", func(*testing.T) {}, []mobyclient.Option{mobyclient.WithHost("bogus")}, "docker host"},
-		{"a bad DOCKER_API_VERSION", func(t *testing.T) {
+		{"a malformed host", func(testing.TB) {}, []mobyclient.Option{mobyclient.WithHost("bogus")}, "docker host"},
+		{"a bad DOCKER_API_VERSION", func(t testing.TB) {
 			t.Setenv("DOCKER_HOST", "tcp://build-host:2375")
 			t.Setenv("DOCKER_API_VERSION", "latest")
 		}, nil, "DOCKER_API_VERSION"},
-		{"DOCKER_CERT_PATH without its files", func(t *testing.T) {
+		{"DOCKER_CERT_PATH without its files", func(t testing.TB) {
 			t.Setenv("DOCKER_HOST", "tcp://build-host:2376")
 			t.Setenv("DOCKER_TLS_VERIFY", "1")
 			t.Setenv("DOCKER_CERT_PATH", t.TempDir())
 		}, nil, "DOCKER_CERT_PATH"},
-		{"DOCKER_TLS_VERIFY with no files in the config directory", func(t *testing.T) {
+		{"DOCKER_TLS_VERIFY with no files in the config directory", func(t testing.TB) {
 			t.Setenv("DOCKER_HOST", "tcp://build-host:2376")
 			t.Setenv("DOCKER_TLS_VERIFY", "1")
 		}, nil, "DOCKER_CERT_PATH"},
@@ -353,7 +353,7 @@ func TestARefusedSettingIsNamed(t *testing.T) {
 // not "", it insists on a client certificate signed by the cert.pem there.
 // It returns its address in DOCKER_HOST form and its certificate as PEM,
 // to be trusted as a ca.pem.
-func trustedServer(t *testing.T, clientCerts string) (string, []byte) {
+func trustedServer(t testing.TB, clientCerts string) (string, []byte) {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -373,7 +373,7 @@ func trustedServer(t *testing.T, clientCerts string) (string, []byte) {
 }
 
 // reachesOverTLS builds a client from the environment and makes one request.
-func reachesOverTLS(t *testing.T) error {
+func reachesOverTLS(t testing.TB) error {
 	t.Helper()
 	c, err := mobyclient.New()
 	require.NoError(t, err, "a client with TLS from the environment")
@@ -440,7 +440,7 @@ func contextTLSPath(configDir, name string) string {
 
 // writeContextTLS saves files as the TLS files of the docker context named
 // name, where `docker context create` puts them.
-func writeContextTLS(t *testing.T, configDir, name string, files map[string][]byte) {
+func writeContextTLS(t testing.TB, configDir, name string, files map[string][]byte) {
 	t.Helper()
 	dir := contextTLSPath(configDir, name)
 	require.NoError(t, os.MkdirAll(dir, 0o700), "creating the context's TLS directory")
@@ -450,7 +450,7 @@ func writeContextTLS(t *testing.T, configDir, name string, files map[string][]by
 }
 
 // readCerts reads the ca.pem, cert.pem and key.pem in dir.
-func readCerts(t *testing.T, dir string) map[string][]byte {
+func readCerts(t testing.TB, dir string) map[string][]byte {
 	t.Helper()
 	files := map[string][]byte{}
 	for _, file := range []string{"ca.pem", "cert.pem", "key.pem"} {

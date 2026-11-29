@@ -3,8 +3,11 @@ package postgres_test
 import (
 	"context"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"io"
 	"net"
+	"runtime"
 	"strconv"
 	"sync"
 	"testing"
@@ -239,4 +242,59 @@ func (l *levelLogger) at(level string) []logLine {
 		}
 	}
 	return found
+}
+
+// testStandIn stands in for a test, so a test can see what a helper reports
+// without failing itself. It keeps the cleanups the helper registers until
+// end runs them. Fatal ends the goroutine, as it does a test's, so call the
+// helper through inGoroutine.
+type testStandIn struct {
+	testing.TB
+	cleanups []func()
+	failures []error
+	stopped  bool
+}
+
+func (s *testStandIn) Cleanup(f func()) { s.cleanups = append(s.cleanups, f) }
+
+func (s *testStandIn) Error(args ...any) { s.fail(args) }
+
+func (s *testStandIn) Errorf(format string, args ...any) {
+	s.failures = append(s.failures, fmt.Errorf(format, args...))
+}
+
+func (s *testStandIn) Fatal(args ...any) { s.fail(args); s.FailNow() }
+
+func (s *testStandIn) Fatalf(format string, args ...any) { s.Errorf(format, args...); s.FailNow() }
+
+func (s *testStandIn) FailNow() { s.stopped = true; runtime.Goexit() }
+
+// fail keeps the errors among what the helper reported.
+func (s *testStandIn) fail(args []any) {
+	for _, arg := range args {
+		if err, ok := arg.(error); ok {
+			s.failures = append(s.failures, err)
+		}
+	}
+}
+
+// failure is everything the helper reported, as one error.
+func (s *testStandIn) failure() error { return errors.Join(s.failures...) }
+
+// end runs the cleanups, last first, as the end of a test does.
+func (s *testStandIn) end() {
+	for i := len(s.cleanups) - 1; i >= 0; i-- {
+		inGoroutine(s.cleanups[i])
+	}
+}
+
+// inGoroutine runs f in a goroutine of its own and waits for it, so that a
+// testStandIn's Fatal ends f and not the caller.
+func inGoroutine(f func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	<-done
 }

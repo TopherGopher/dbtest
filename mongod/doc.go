@@ -13,6 +13,13 @@
 // [Container.URI] to whichever one you use, and with [Options.WithTLS] also
 // [Container.TLSConfig].
 //
+// In a test, call [Run] instead. It fails the test if the start fails, and
+// removes the container when the test ends:
+//
+//	c := mongod.Run(t)
+//
+// [RunWithOptions] takes the same options as [StartWithOptions].
+//
 // # Options
 //
 // [StartWithOptions] takes [Options], built by chaining With methods onto

@@ -27,6 +27,15 @@ If your tests themselves run in a container on the same Docker daemon, the
 server joins that container's network instead of taking a host port.
 `URI()` is correct either way.
 
+In a test, call `Run` instead. It fails the test if the start fails, and
+removes the container when the test ends:
+
+```go
+--8<-- "postgres/example_test.go:run"
+```
+
+`RunWithOptions` takes the same options as `StartWithOptions`.
+
 ## Connecting
 
 Hand `URI()` to any driver. With pgx:
@@ -127,9 +136,11 @@ error ends with the server's last log lines.
 ## Cleaning up
 
 `Stop` removes the container, even when the context it is given has already
-ended. Containers that are never stopped are removed when the process gets
-`SIGINT` or `SIGTERM`. Three functions act on every container dbtest starts
-in the process, MongoDB's and PostgreSQL's alike:
+ended. In a test, `Run` calls it when the test ends, and fails the test if
+the container cannot be removed. Containers that are never stopped are
+removed when the process gets `SIGINT` or `SIGTERM`. Three functions act
+on every container dbtest starts in the process, MongoDB's and PostgreSQL's
+alike:
 
 - `ReapRunningContainers` removes those still running: call it after
   `m.Run`.

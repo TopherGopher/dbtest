@@ -77,7 +77,7 @@ func networkAddresses(info dockerclient.ContainerInspect) []string {
 // checkSiblingWithTLS starts mongod with TLS from a sibling container.
 // WithTLS keeps the published path, so the start reaches it at the default
 // gateway, the one rule no other setup uses.
-func checkSiblingWithTLS(t *testing.T, ctx context.Context, docker dockerclient.Client, opts mongod.Options) {
+func checkSiblingWithTLS(t testing.TB, ctx context.Context, docker dockerclient.Client, opts mongod.Options) {
 	t.Helper()
 	c := startAndTalk(t, ctx, opts.WithTLS())
 	info, err := docker.ContainerInspect(ctx, c.ID())
@@ -94,7 +94,7 @@ func checkSiblingWithTLS(t *testing.T, ctx context.Context, docker dockerclient.
 }
 
 // startAndTalk starts mongod and proves it answers where Container says.
-func startAndTalk(t *testing.T, ctx context.Context, opts mongod.Options) *mongod.Container {
+func startAndTalk(t testing.TB, ctx context.Context, opts mongod.Options) *mongod.Container {
 	t.Helper()
 	c, err := mongod.StartWithOptions(ctx, opts)
 	require.NoError(t, err, "the start works in this setup with no address given")
@@ -110,7 +110,7 @@ func startAndTalk(t *testing.T, ctx context.Context, opts mongod.Options) *mongo
 
 // stopAndCheckGone stops the container and checks the daemon no longer has
 // it.
-func stopAndCheckGone(t *testing.T, ctx context.Context, docker dockerclient.Client, c *mongod.Container) {
+func stopAndCheckGone(t testing.TB, ctx context.Context, docker dockerclient.Client, c *mongod.Container) {
 	t.Helper()
 	require.NoError(t, c.Stop(ctx), "stopping removes the container")
 	_, err := docker.ContainerInspect(ctx, c.ID())
@@ -118,7 +118,7 @@ func stopAndCheckGone(t *testing.T, ctx context.Context, docker dockerclient.Cli
 }
 
 // daemonHostname returns the host of a tcp:// daemon address.
-func daemonHostname(t *testing.T, docker dockerclient.Client) string {
+func daemonHostname(t testing.TB, docker dockerclient.Client) string {
 	t.Helper()
 	parsed, err := url.Parse(docker.Host())
 	require.NoError(t, err, "the daemon address parses")

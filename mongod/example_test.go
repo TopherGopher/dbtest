@@ -86,6 +86,48 @@ func ExampleStartWithOptions() {
 	// Output: docker.io/library/mongo:7.0 rs0
 }
 
+// Run needs no options, and the test needs no cleanup of its own. This
+// example is compiled but not run, because it talks to a real Docker daemon.
+func ExampleRun() {
+	var t *testing.T // the test's own t --8<-- [start:run]
+	c := mongod.Run(t)
+
+	// Give c.URI() to a driver. The container is removed when the test ends.
+	t.Logf("mongod is listening on %s:%d", c.Host(), c.Port())
+} // --8<-- [end:run]
+
+// RunWithOptions takes the same options as StartWithOptions.
+func ExampleRunWithOptions() {
+	docker, closeDocker := exampleDocker()
+	defer closeDocker()
+	t := &exampleTest{} // in a test, the test's own t
+	defer t.end()
+
+	c := mongod.RunWithOptions(t, mongod.DefaultOptions().WithDocker(docker).WithImage("7.0"))
+
+	fmt.Println(c.Image())
+	// Output: docker.io/library/mongo:7.0
+}
+
+// exampleTest stands in for a test, so that ExampleRunWithOptions runs
+// outside one. end does what the end of a test does: it runs the cleanups.
+type exampleTest struct {
+	testing.TB
+	cleanups []func()
+}
+
+func (t *exampleTest) Helper()                  {}
+func (t *exampleTest) Context() context.Context { return context.Background() }
+func (t *exampleTest) Cleanup(f func())         { t.cleanups = append(t.cleanups, f) }
+func (t *exampleTest) Error(args ...any)        { fmt.Println(args...) }
+func (t *exampleTest) Fatal(args ...any)        { panic(fmt.Sprint(args...)) }
+
+func (t *exampleTest) end() {
+	for i := len(t.cleanups) - 1; i >= 0; i-- {
+		t.cleanups[i]()
+	}
+}
+
 // Fetch the image once, in TestMain, so that tests starting in parallel do
 // not each find it missing. An image the daemon already has is left alone.
 func ExamplePullImage() {

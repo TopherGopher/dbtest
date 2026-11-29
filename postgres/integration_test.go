@@ -30,7 +30,7 @@ const integrationTimeout = 5 * time.Minute
 // liveDocker returns a client for the real daemon, or fails with guidance.
 // It puts back the DBTEST_HOST_IP the runner set, which TestMain pinned to
 // loopback for the mocked tests.
-func liveDocker(t *testing.T) (dockerclient.Client, context.Context) {
+func liveDocker(t testing.TB) (dockerclient.Client, context.Context) {
 	t.Helper()
 	t.Setenv(postgres.EnvHostIP, callerHostIP)
 	if callerHostIP == "" {
@@ -46,13 +46,13 @@ func liveDocker(t *testing.T) (dockerclient.Client, context.Context) {
 
 // runLabel is a label unique to one test, so the check for containers left
 // behind is not confused by another suite running at the same time.
-func runLabel(t *testing.T) (key, value string) {
+func runLabel(t testing.TB) (key, value string) {
 	t.Helper()
 	return "dbtest.run", fmt.Sprintf("%s-%d", strings.ReplaceAll(t.Name(), "/", "_"), time.Now().UnixNano())
 }
 
 // containersLabelled asks the daemon which containers carry a label.
-func containersLabelled(t *testing.T, key, value string) []string {
+func containersLabelled(t testing.TB, key, value string) []string {
 	t.Helper()
 	out, err := exec.Command("docker", "ps", "-aq", "--filter", "label="+key+"="+value).Output()
 	require.NoError(t, err, "the docker CLI lists containers")
@@ -70,7 +70,7 @@ func psql(ctx context.Context, docker dockerclient.Client, c *postgres.Container
 // the container's address on its network, where psql inside it can dial.
 // Not loopback: the image trusts every login from there, so a password
 // would prove nothing. password, when not empty, replaces the URI's.
-func insideURI(t *testing.T, ctx context.Context, docker dockerclient.Client, c *postgres.Container, password string) string {
+func insideURI(t testing.TB, ctx context.Context, docker dockerclient.Client, c *postgres.Container, password string) string {
 	t.Helper()
 	info, err := docker.ContainerInspect(ctx, c.ID())
 	require.NoError(t, err, "the container can be inspected")
@@ -89,7 +89,7 @@ func insideURI(t *testing.T, ctx context.Context, docker dockerclient.Client, c 
 }
 
 // volumesOf asks the docker CLI which volumes a container has mounted.
-func volumesOf(t *testing.T, id string) []string {
+func volumesOf(t testing.TB, id string) []string {
 	t.Helper()
 	out, err := exec.Command("docker", "inspect", "--format", "{{range .Mounts}}{{.Name}} {{end}}", id).Output()
 	require.NoError(t, err, "the docker CLI inspects the container")

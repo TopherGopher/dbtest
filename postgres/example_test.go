@@ -98,6 +98,48 @@ func ExampleStartWithOptions() {
 	// postgres postgres
 }
 
+// Run needs no options, and the test needs no cleanup of its own. This
+// example is compiled but not run, because it talks to a real Docker daemon.
+func ExampleRun() {
+	var t *testing.T // the test's own t --8<-- [start:run]
+	c := postgres.Run(t)
+
+	// Give c.URI() to a driver. The container is removed when the test ends.
+	t.Logf("PostgreSQL is listening on %s:%d", c.Host(), c.Port())
+} // --8<-- [end:run]
+
+// RunWithOptions takes the same options as StartWithOptions.
+func ExampleRunWithOptions() {
+	docker, closeDocker := exampleDocker()
+	defer closeDocker()
+	t := &exampleTest{} // in a test, the test's own t
+	defer t.end()
+
+	c := postgres.RunWithOptions(t, postgres.DefaultOptions().WithDocker(docker).WithImage("17"))
+
+	fmt.Println(c.Image())
+	// Output: docker.io/library/postgres:17
+}
+
+// exampleTest stands in for a test, so that ExampleRunWithOptions runs
+// outside one. end does what the end of a test does: it runs the cleanups.
+type exampleTest struct {
+	testing.TB
+	cleanups []func()
+}
+
+func (t *exampleTest) Helper()                  {}
+func (t *exampleTest) Context() context.Context { return context.Background() }
+func (t *exampleTest) Cleanup(f func())         { t.cleanups = append(t.cleanups, f) }
+func (t *exampleTest) Error(args ...any)        { fmt.Println(args...) }
+func (t *exampleTest) Fatal(args ...any)        { panic(fmt.Sprint(args...)) }
+
+func (t *exampleTest) end() {
+	for i := len(t.cleanups) - 1; i >= 0; i-- {
+		t.cleanups[i]()
+	}
+}
+
 // A mistake in the options is refused before anything is created, with an
 // error to match with errors.Is.
 func ExampleOptions_WithImage_mistake() {

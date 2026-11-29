@@ -22,7 +22,7 @@ const helperCoverDirEnv = "DBTEST_HELPER_COVERDIR"
 // program's. When the variable in helperCoverDirEnv is set, the program
 // records coverage of every package in this module, in the same mode as CI's
 // coverage.out.
-func buildProgram(t *testing.T, pkg string) string {
+func buildProgram(t testing.TB, pkg string) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), filepath.Base(pkg))
 	args := []string{"build", "-o", binary}

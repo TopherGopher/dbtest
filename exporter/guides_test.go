@@ -58,7 +58,7 @@ func TestIntegrationAGzipWriterCompressesAnExport(t *testing.T) {
 }
 
 // fileLines counts the lines in a file.
-func fileLines(t *testing.T, path string) int {
+func fileLines(t testing.TB, path string) int {
 	t.Helper()
 	f, err := os.Open(path)
 	require.NoError(t, err, "the file can be opened")
@@ -67,7 +67,7 @@ func fileLines(t *testing.T, path string) int {
 }
 
 // gzippedLines counts the lines in a gzip file.
-func gzippedLines(t *testing.T, path string) int {
+func gzippedLines(t testing.TB, path string) int {
 	t.Helper()
 	f, err := os.Open(path)
 	require.NoError(t, err, "the file can be opened")
@@ -79,7 +79,7 @@ func gzippedLines(t *testing.T, path string) int {
 
 // countLines counts the lines r holds, and fails the test if r cannot be read
 // to the end, as a gzip stream with a bad checksum cannot.
-func countLines(t *testing.T, r io.Reader) int {
+func countLines(t testing.TB, r io.Reader) int {
 	t.Helper()
 	lines := 0
 	s := bufio.NewScanner(r)

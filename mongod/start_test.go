@@ -589,7 +589,7 @@ func TestAFailedCreationLeavesNothingToReap(t *testing.T) {
 // fails the test if the start outlasts the limit. The examples pass
 // context.Background(), so a daemon that never answers must not be able to
 // hold Start for ever.
-func startWithin(t *testing.T, limit time.Duration, opts mongod.Options) error {
+func startWithin(t testing.TB, limit time.Duration, opts mongod.Options) error {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() {
