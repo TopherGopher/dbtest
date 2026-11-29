@@ -82,7 +82,7 @@ func TestSourcesAreTriedInOrderUntilOneServesTheImage(t *testing.T) {
 
 func TestATemporaryFailureMovesOnOnlyAfterItsRetries(t *testing.T) {
 	m := bySource(t, map[string]error{"docker.io/": registryDown})
-	waits := recordWaits(t, 9*time.Minute)
+	waits := recordWaits(t)
 
 	ref, err := Shared(context.Background(), m, hubImage, 9*time.Minute, officialSources...)
 

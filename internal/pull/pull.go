@@ -192,14 +192,15 @@ func forgetLocked(key pullKey, p *sharedPull) {
 // no longer than the pull timeout of the caller that started it.
 func (p *sharedPull) wait(ctx context.Context, timeout time.Duration) (string, error) {
 	// A caller whose time ends no sooner than the pull's waits for the pull
-	// itself, which ends by then, so that it sees the pull's own result:
-	// a refusal the pull remembers is recorded before the caller returns.
-	var expired <-chan time.Time
-	if time.Now().Add(timeout).Before(p.deadline) {
-		timer := time.NewTimer(timeout)
-		defer timer.Stop()
-		expired = timer.C
+	// itself, so that it sees the pull's own result: a refusal the pull
+	// remembers is recorded before the caller returns. pullGrace still frees
+	// it if a Docker client ignores the pull's context.
+	limit := timeout
+	if until := time.Until(p.deadline); until <= timeout {
+		limit = until + pullGrace
 	}
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
 	select {
 	case <-p.done:
 		if p.timedOut {
@@ -208,7 +209,7 @@ func (p *sharedPull) wait(ctx context.Context, timeout time.Duration) (string, e
 		return p.ref, p.err
 	case <-ctx.Done():
 		return "", withCause(ctx.Err(), p.lastFailure())
-	case <-expired:
+	case <-timer.C:
 		return "", &TimeoutError{Timeout: timeout, Err: withCause(context.DeadlineExceeded, p.lastFailure())}
 	}
 }
@@ -338,6 +339,11 @@ const (
 	shortMaxWait  = 30 * time.Second
 	lastMaxWait   = 2 * time.Minute
 )
+
+// pullGrace is how long past the pull's deadline a caller waits for the
+// pull to end, in case a Docker client does not stop when its context ends.
+// Tests shorten it.
+var pullGrace = 5 * time.Second
 
 // pullWait waits d, or until ctx ends. Tests replace it.
 var pullWait = func(ctx context.Context, d time.Duration) error {
