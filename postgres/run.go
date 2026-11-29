@@ -22,8 +22,9 @@ func RunWithOptions(tb testing.TB, opts Options) *Container {
 	if err != nil {
 		tb.Fatal(fmt.Errorf("postgres: cannot start PostgreSQL: %w", err))
 	}
-	// tb.Context has ended by the time cleanup runs, so Stop gets a context
-	// of its own.
+	// tb.Context has ended by the time cleanup runs. Stop would cope with that,
+	// but Background says plainly that the removal is not cut short; Stop
+	// bounds it with a deadline of its own.
 	tb.Cleanup(func() {
 		tb.Helper()
 		if err := c.Stop(context.Background()); err != nil {
