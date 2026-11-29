@@ -106,7 +106,10 @@ func TestIntegrationStartNeedsNoOptions(t *testing.T) {
 	require.NoError(t, err, "the default call works")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
-	assert.Equal(t, postgres.DefaultImage, c.Image(), "it runs the default image")
+	// CI's DBTEST_POSTGRES_IMAGES names the same image on ghcr.io first, so
+	// the registry may differ from Docker Hub's.
+	assert.True(t, strings.HasSuffix(c.Image(), strings.TrimPrefix(postgres.DefaultImage, "docker.io")),
+		"it runs the default image, %s, from whichever registry served it", c.Image())
 	result, err := psql(ctx, docker, c, insideURI(t, ctx, docker, c, ""), "SELECT current_user || ' ' || current_database()")
 	require.NoError(t, err, "psql runs in the container")
 	assert.Equal(t, 0, result.ExitCode, "the URI's credentials log in: %s", result.Stderr)
