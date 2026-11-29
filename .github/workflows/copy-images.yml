@@ -1,9 +1,8 @@
 name: Copy images
 
-# Copies each MongoDB image the library uses by default to this repository's
-# packages on ghcr.io, as an exact copy with the same digest. The copies are a
-# last resort for the library's pulls, after Docker Hub and its mirror (ECR
-# Public or quay.io). See "Image copies" in docs/project/contributing.md.
+# Copies each default image of mongod and postgres to this repository's
+# packages on ghcr.io, as an exact copy with the same digest. The library
+# pulls a copy last, after Docker Hub and its mirror (ECR Public or quay.io). See "Image copies" in docs/project/contributing.md.
 on:
   schedule:
     # Twice a day, at minute 17, because GitHub often delays runs scheduled
@@ -32,7 +31,7 @@ jobs:
     # Each source gets up to fifteen minutes of retries to read an image and
     # fifteen more to copy it. If every source refuses, a run over several
     # images takes hours.
-    timeout-minutes: 240
+    timeout-minutes: 300
     # Pushing to ghcr.io needs packages: write.
     permissions:
       contents: read

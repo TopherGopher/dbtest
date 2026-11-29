@@ -19,7 +19,7 @@ var mongoDBImages = pull.HubMirror("mongodb", "quay.io")
 // inStart says the pull is part of Start rather than PullImage, which
 // decides what a timed-out pull advises.
 func pullShared(ctx context.Context, docker dockerclient.Client, image string, timeout time.Duration, inStart bool) (string, error) {
-	ref, err := pull.Shared(ctx, docker, image, timeout, pull.OfficialImages, mongoDBImages)
+	ref, err := pull.Shared(ctx, docker, image, timeout, pull.OfficialImages, mongoDBImages, pull.Copies)
 	var timedOut *pull.TimeoutError
 	if errors.As(err, &timedOut) {
 		return "", &pullTimeoutError{err: timedOut, inStart: inStart}

@@ -56,7 +56,7 @@ between tests.
 | `WithPort(port)` | A fixed host port. Prefer the default: another process can take a port you found free before the container binds it. |
 | `WithHostIP(host)` | The address the tests reach containers at, for a remote or nested daemon; see [Remote and nested daemons](../guides/remote-daemons.md). |
 | `WithStartTimeout(d)` | How long a start waits. The default is one minute, and zero means the default. |
-| `WithPullTimeout(d)` | How long a pull of a missing image may take. The default is nine minutes, and it does not count against the start timeout. A longer one needs a `go test -timeout` above it. |
+| `WithPullTimeout(d)` | How long a pull of a missing image may take. The default is `DBTEST_PULL_TIMEOUT`, or nine minutes if that is unset, and it does not count against the start timeout. A longer one needs a `go test -timeout` above it. |
 | `WithName(name)`, `WithLabel(key, value)` | The container's name, and labels besides `mongotest=regression`. |
 | `WithLogger(l)` | Logs the steps of a start. `*slog.Logger` works. By default nothing is logged, so a first pull, which can take minutes, is silent. |
 | `WithDocker(client)` | A specific Docker client, such as a [double](../docker-clients/dockermock.md). |
@@ -87,7 +87,8 @@ such as Bitnami's, exit at start.
 
 A start pulls an image the daemon does not have. When Docker Hub cannot
 serve an official image, because of its rate limit or an outage, the pull
-tries Amazon ECR Public's copy, and `Image()` returns the ECR name.
+tries Amazon ECR Public's copy, and `Image()` returns the ECR name. The
+default image also has a copy on ghcr.io, which a pull tries last.
 
 Call `PullImage` in `TestMain`, so the download happens once, before any
 test starts. Call `ReapRunningContainers` after `m.Run`; see

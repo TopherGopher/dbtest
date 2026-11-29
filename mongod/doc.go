@@ -21,11 +21,12 @@
 //	base := mongod.DefaultOptions().WithImage("7.0")
 //	c, err := mongod.StartWithOptions(ctx, base.WithReplicaSet("rs0"))
 //
-// Three settings can also come from the environment, so CI can configure a
+// Four settings can also come from the environment, so CI can configure a
 // whole suite. An option overrides the variable:
 //
 //	MONGOTEST_IMAGE           the image, in any shape WithImage accepts
 //	MONGOTEST_START_TIMEOUT   how long to wait for mongod, such as "90s"
+//	DBTEST_PULL_TIMEOUT       how long a pull may take, such as "25m"
 //	DBTEST_HOST_IP            the address containers are reachable at
 //
 // # Images
@@ -50,18 +51,20 @@
 //
 // A start pulls an image the daemon does not have. Calls to Start and
 // [PullImage] in one process that need the same image share one pull. A pull
-// tries Docker Hub, then a mirror, as described below. It leaves Docker Hub
-// after about a minute of retries, or at once on a rate limit. At the
-// mirror, or at an image's only registry, it keeps retrying, through rate
-// limits too, until the pull timeout. Each wait is random and longer than
-// the last.
+// tries Docker Hub, then a mirror, then for a default image its copy on
+// ghcr.io, as described below. It leaves each registry but the last after
+// about a minute of retries, or at once on a rate limit. At the last, it
+// keeps retrying, through rate limits too, until the pull timeout. Each wait
+// is random and longer than the last.
 //
 // When Docker Hub's rate limit refuses a pull, or Docker Hub is still down
 // after those retries, the pull tries a mirror that serves the same image:
 // Amazon ECR Public for a Docker official image such as mongo, and
 // quay.io/mongodb for an image under mongodb/, such as
-// mongodb/mongodb-community-server. Other images have no mirror, and an image
-// named on another registry is pulled from there alone. A pull stops at
+// mongodb/mongodb-community-server. Each default image, at its default tag,
+// also has a copy under ghcr.io/tophergopher/dbtest, which a pull tries last.
+// Other images have no mirror or copy, and an image named on another
+// registry is pulled from there alone. A pull stops at
 // Docker Hub, without trying the mirror, when the image is missing or private
 // there. The mirrors cannot be turned off.
 //
@@ -80,7 +83,8 @@
 // Call PullImage in TestMain, so the download happens before any test
 // starts. A pull may take up to nine minutes, which
 // [Options.WithPullTimeout] changes, and does not count against the wait
-// for mongod. A longer pull timeout needs a go test -timeout above it.
+// for mongod, or [EnvPullTimeout] does. A longer pull timeout needs a go
+// test -timeout above it.
 //
 // Two mistakes are refused up front, because the containers they produce
 // fail without naming the cause: a bare version such as "8.0" for

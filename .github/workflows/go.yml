@@ -160,6 +160,11 @@ jobs:
         # release, so if a module comes to need one, this leg fails before
         # its users find out.
         go: ['', '1.26.x']
+    # A pull that a registry refuses is retried until its pull timeout.
+    # Twenty-five minutes rides out ECR Public's data limit for clients that
+    # are not logged in, and stays under the -timeout=30m of each go test.
+    env:
+      DBTEST_PULL_TIMEOUT: 25m
     steps:
     - name: Check out code into the Go module directory
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -27,6 +27,10 @@ const (
 	EnvStartTimeout = "MONGOTEST_START_TIMEOUT"
 	// EnvHostIP is the address containers are reachable at; see WithHostIP.
 	EnvHostIP = "DBTEST_HOST_IP"
+	// EnvPullTimeout is how long a pull of a missing image may take, as a Go
+	// duration: "25m". The postgres package reads it too. A longer one needs
+	// a go test -timeout above it.
+	EnvPullTimeout = "DBTEST_PULL_TIMEOUT"
 )
 
 const (
@@ -261,8 +265,9 @@ func (o Options) WithStartTimeout(d time.Duration) Options {
 }
 
 // WithPullTimeout sets how long a pull of a missing image may take, by a
-// start or by PullImage. Zero means DefaultPullTimeout. A call that joins a
-// pull another call started waits no longer than that call's timeout.
+// start or by PullImage. Zero means EnvPullTimeout, or DefaultPullTimeout if
+// that is unset. A call that joins a pull another call started waits no
+// longer than that call's timeout.
 func (o Options) WithPullTimeout(d time.Duration) Options {
 	o.pullTimeout = d
 	return o
@@ -350,8 +355,8 @@ func newConfig(opts Options) (config, error) {
 	if c.startTimeout, err = resolveStartTimeout(c.startTimeout); err != nil {
 		return config{}, err
 	}
-	if c.pullTimeout == 0 {
-		c.pullTimeout = DefaultPullTimeout
+	if c.pullTimeout, err = resolveDuration(c.pullTimeout, EnvPullTimeout, DefaultPullTimeout); err != nil {
+		return config{}, err
 	}
 	return c, c.validate()
 }
@@ -401,16 +406,22 @@ func imageFromEnv() (MongoImage, error) {
 // resolveStartTimeout takes the timeout from the option, then
 // MONGOTEST_START_TIMEOUT, then the default.
 func resolveStartTimeout(fromOption time.Duration) (time.Duration, error) {
+	return resolveDuration(fromOption, EnvStartTimeout, DefaultStartTimeout)
+}
+
+// resolveDuration takes a duration from the option, then the variable name,
+// then the default. A variable that is set must be a positive duration.
+func resolveDuration(fromOption time.Duration, name string, fallback time.Duration) (time.Duration, error) {
 	if fromOption != 0 {
 		return fromOption, nil
 	}
-	raw := os.Getenv(EnvStartTimeout)
+	raw := os.Getenv(name)
 	if raw == "" {
-		return DefaultStartTimeout, nil
+		return fallback, nil
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil || d <= 0 {
-		return 0, environmentError(EnvStartTimeout, raw, errNotADuration)
+		return 0, environmentError(name, raw, errNotADuration)
 	}
 	return d, nil
 }

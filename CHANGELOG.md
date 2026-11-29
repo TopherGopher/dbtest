@@ -24,8 +24,26 @@ two.
 - **`mongod.DefaultPullTimeout` and `postgres.DefaultPullTimeout` are now
   nine minutes, down from ten,** so that a pull that keeps failing returns
   its error before `go test`'s default `-timeout` of ten minutes ends the
-  test binary. To wait longer, pass a longer `WithPullTimeout`, and a
-  `-timeout` above it, such as `go test -timeout 30m ./...`.
+  test binary. To wait longer, pass a longer `WithPullTimeout` or set
+  `DBTEST_PULL_TIMEOUT`, and pass a `-timeout` above it, such as
+  `go test -timeout 30m ./...`.
+
+### The pull timeout can come from the environment
+
+- **`DBTEST_PULL_TIMEOUT` sets the pull timeout for `mongod` and `postgres`,**
+  as a Go duration such as `25m`, so CI can allow longer without changing
+  code. `WithPullTimeout` still wins over it. A value that is not a positive
+  duration is refused before anything starts, with an error that matches
+  `dockerclient.ErrInvalidArgument`.
+
+### Default images fall back to copies on ghcr.io
+
+- **A pull of a default image now tries its copy on ghcr.io last,** after
+  Docker Hub and its mirror. The copies are under `ghcr.io/tophergopher/dbtest`
+  and keep Docker Hub's path and digest, such as
+  `ghcr.io/tophergopher/dbtest/library/mongo:8.0`. An image pulled from there
+  keeps that name. Only the default images, at their default tags, have a
+  copy: mongod's four default images and postgres's `postgres:18`.
 
 ## v0.4.0
 

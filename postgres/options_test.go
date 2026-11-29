@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/internal/pull"
 	"github.com/tophergopher/dbtest/postgres"
 )
 
@@ -91,6 +92,8 @@ func TestOptionsThatCannotWorkAreRefused(t *testing.T) {
 		{name: "an image variable that is not a reference", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvImage: "not an image"}},
 		{name: "a start timeout variable that is not a duration", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvStartTimeout: "soon"}},
 		{name: "a start timeout variable that is not positive", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvStartTimeout: "0s"}},
+		{name: "a pull timeout variable that is not a duration", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvPullTimeout: "soon"}},
+		{name: "a pull timeout variable that is not positive", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvPullTimeout: "0s"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,4 +169,33 @@ const goTestDefaultTimeout = 10 * time.Minute
 
 func TestAFailingPullEndsBeforeGoTestsDefaultTimeout(t *testing.T) {
 	assert.Less(t, postgres.DefaultPullTimeout, goTestDefaultTimeout, "a pull that keeps failing returns its own error before go test's default -timeout ends the test binary")
+}
+
+func TestThePullTimeoutComesFromTheOptionThenTheVariable(t *testing.T) {
+	cases := []struct {
+		name    string
+		opts    postgres.Options
+		fromEnv string
+		want    time.Duration
+	}{
+		{name: "the variable", opts: postgres.DefaultOptions(), fromEnv: "40ms", want: 40 * time.Millisecond},
+		{name: "an option over the variable", opts: postgres.DefaultOptions().WithPullTimeout(30 * time.Millisecond), fromEnv: "1h",
+			want: 30 * time.Millisecond},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(postgres.EnvPullTimeout, tc.fromEnv)
+			m := pullMock(t)
+			m.ImagePullFunc = func(ctx context.Context, _ string) error {
+				<-ctx.Done() // a pull that never finishes
+				return ctx.Err()
+			}
+
+			err := postgres.PullImage(context.Background(), tc.opts.WithDocker(m))
+
+			var timedOut *pull.TimeoutError
+			require.ErrorAs(t, err, &timedOut, "the pull runs out of time")
+			assert.Equal(t, tc.want, timedOut.Timeout, "after the timeout that applies")
+		})
+	}
 }

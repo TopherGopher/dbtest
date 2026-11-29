@@ -1,5 +1,5 @@
 #!/bin/bash
-# copy-images.sh copies each MongoDB image the library uses by default to a
+# copy-images.sh copies each default image of mongod and postgres to a
 # registry, as an exact copy with the same digest. Each copy keeps its Docker
 # Hub path, so library/mongo:8.0 becomes DESTINATION/library/mongo:8.0. The
 # Copy images workflow runs it; see "Image copies" in
@@ -13,13 +13,14 @@
 # does not stop the others, but fails the run.
 set -euo pipefail
 
-# The Docker Hub path of each default image in mongod/image.go, at its
-# default tag. When a default changes, change it here too.
+# The Docker Hub path of each default image, at its default tag. It must
+# match pull.CopiedImages in internal/pull/mirror.go, which a test checks.
 images="
 library/mongo:8.0
 mongodb/mongodb-community-server:8.0-ubi9
 mongodb/mongodb-atlas-local:8.0
 mongodb/mongodb-enterprise-server:8.0-ubi9
+library/postgres:18
 "
 to=${1:?"usage: copy-images.sh DESTINATION, such as ghcr.io/tophergopher/dbtest"}
 

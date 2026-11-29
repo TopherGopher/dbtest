@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tophergopher/dbtest/internal/pull"
 )
 
 // These tests are inside the package because why a reference is refused, and
@@ -60,5 +61,12 @@ func TestWhyAnImageIsRefused(t *testing.T) {
 
 			assert.ErrorIs(t, err, tc.want, "the reason that applies")
 		})
+	}
+}
+
+func TestEveryDefaultImageHasACopyOnGHCR(t *testing.T) {
+	for _, image := range []MongoImage{ImageDockerHub, ImageCommunity, ImageEnterprise, ImageAtlasLocal} {
+		path := image.Repository + ":" + image.defaultTag()
+		assert.Contains(t, pull.CopiedImages, path, "a pull of the default %s falls back to its copy, so the copy job must make it", image.Repository)
 	}
 }

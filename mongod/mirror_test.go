@@ -152,8 +152,8 @@ func TestWhenEveryMirrorFailsTooEachFailureIsReported(t *testing.T) {
 	require.ErrorAs(t, err, &status, "and a mirror's own failure is there to read")
 	assert.Equal(t, 404, status.StatusCode, "a mirror's failure, not Docker Hub's")
 	first := pulled(m)
-	require.Equal(t, []string{"docker.io/library/mongo:8.0", "public.ecr.aws/docker/library/mongo:8.0"},
-		first, "Docker Hub, then its mirror")
+	require.Equal(t, []string{"docker.io/library/mongo:8.0", "public.ecr.aws/docker/library/mongo:8.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"},
+		first, "Docker Hub, then its mirror, then the copy on ghcr.io")
 
 	again := mongod.PullImage(context.Background(), opts)
 
@@ -351,4 +351,46 @@ func TestTheLogNamesTheMirrorAnImageCameFrom(t *testing.T) {
 
 	require.NoError(t, err, "ECR serves the image")
 	assert.NotEmpty(t, logger.about("info", "mirror", "public.ecr.aws/docker/library/mongo:8.0"), "the log says which mirror")
+}
+
+func TestWhenDockerHubAndItsMirrorRefuseTheCopyOnGHCRIsRun(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m, _ := readyMock(t)
+	t.Cleanup(mongod.ForgetSpentLimits)
+	m.HostFunc = t.Name
+	missingImage(m)
+	create := m.ContainerCreateFunc
+	m.ContainerCreateFunc = func(ctx context.Context, name string, cfg dockerclient.ContainerConfig) (string, []string, error) {
+		if !strings.HasPrefix(cfg.Image, "ghcr.io/") {
+			return "", nil, dockerclient.ErrNotFound // only the copy is on the daemon
+		}
+		return create(ctx, name, cfg)
+	}
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "ghcr.io/") {
+			return nil
+		}
+		return rateLimitedInTheStream // Docker Hub and ECR Public
+	}
+
+	c := mustStart(t, m, mongod.DefaultOptions())
+
+	const copied = "ghcr.io/tophergopher/dbtest/library/mongo:8.0"
+	assert.Equal(t, copied, c.Image(), "the container runs the copy")
+	assert.Equal(t, []string{defaultImage, "public.ecr.aws/docker/library/mongo:8.0", copied}, pulled(m),
+		"after Docker Hub, then its mirror")
+}
+
+func TestAnImageThatIsNotCopiedNeverAsksGHCR(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	rateLimitedOnDockerHub(m, rateLimitedInTheStream)
+
+	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("mongo:7.0"))
+
+	require.ErrorIs(t, err, dockerclient.ErrRateLimited, "Docker Hub and ECR Public refused")
+	for _, ref := range pulled(m) {
+		assert.False(t, strings.HasPrefix(ref, "ghcr.io/"), "mongo:7.0 has no copy, so ECR Public's limit is waited out instead")
+	}
 }

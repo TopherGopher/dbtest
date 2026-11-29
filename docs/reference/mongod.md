@@ -141,10 +141,11 @@ mongod.DefaultOptions().WithImage("mirror.corp.example/mongo")
 
 A start pulls an image the daemon does not have. Calls to `Start` and
 `PullImage` in one process that need the same image share one pull. A pull
-tries Docker Hub, then a mirror, as described below. It leaves Docker Hub
-after about a minute of retries, or at once on a rate limit. At the mirror,
-or at an image's only registry, it keeps retrying, through rate limits too,
-until the pull timeout. Each wait is random and longer than the last.
+tries Docker Hub, then a mirror, then for a default image its copy on
+ghcr.io, as described below. It leaves each registry but the last after
+about a minute of retries, or at once on a rate limit. At the last, it keeps
+retrying, through rate limits too, until the pull timeout. Each wait is
+random and longer than the last.
 
 When Docker Hub's rate limit refuses a pull, or Docker Hub is still down after
 those retries, the pull tries a mirror that serves the same image:
@@ -154,8 +155,10 @@ those retries, the pull tries a mirror that serves the same image:
 | A Docker official image, such as `mongo` | Amazon ECR Public (`public.ecr.aws/docker`) |
 | An image under `mongodb/`, such as `mongodb/mongodb-community-server` | `quay.io/mongodb` |
 
-Other images have no mirror, and an image you name on another registry, such
-as your own, is pulled from there alone. A pull stops at Docker Hub, without
+Each default image, at its default tag, also has a copy under
+`ghcr.io/tophergopher/dbtest`, which a pull tries last. Other images have no
+mirror or copy, and an image you name on another registry, such as your own,
+is pulled from there alone. A pull stops at Docker Hub, without
 trying the mirror, when the image is missing or private there. The mirrors
 cannot be turned off.
 
@@ -212,7 +215,8 @@ something answered that is not `mongod`, `mongod` answered with an error, or
 `mongod` did not say whether it enforces the credentials.
 A start that gets no answer from the daemon ends at the start timeout, unless
 it is pulling an image: the start timeout does not cover a pull, which has
-its own limit, nine minutes by default; see `WithPullTimeout`. A longer
+its own limit, nine minutes by default; see `WithPullTimeout` and
+`DBTEST_PULL_TIMEOUT`. A longer
 pull timeout needs a `go test -timeout` above it.
 
 ## How long a start takes

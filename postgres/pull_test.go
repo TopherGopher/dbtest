@@ -59,6 +59,24 @@ func TestARateLimitedImageComesFromTheMirror(t *testing.T) {
 	assert.Equal(t, mirror, c.Image(), "and reports it")
 }
 
+// When Docker Hub and ECR Public both refuse, the container runs the copy
+// on ghcr.io.
+func TestWhenDockerHubAndItsMirrorRefuseTheCopyOnGHCRIsRun(t *testing.T) {
+	m := pullMock(t)
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "ghcr.io/") {
+			return nil
+		}
+		return rateLimited
+	}
+
+	c, err := start(t, m, postgres.DefaultOptions())
+
+	require.NoError(t, err, "the copy on ghcr.io serves the image")
+	const copied = "ghcr.io/tophergopher/dbtest/library/postgres:18"
+	assert.Equal(t, copied, c.Image(), "the container runs the copy")
+}
+
 // A failed pull says it was the pull that failed, whether in a start or in
 // PullImage, and a pull that ran out of time matches the deadline.
 func TestAPullThatRunsOutOfTimeSaysSo(t *testing.T) {
@@ -113,4 +131,9 @@ func lastCreate(t *testing.T, m *dockermock.Mock) (string, dockerclient.Containe
 	name, _ := calls[len(calls)-1].Args[0].(string)
 	cfg, _ := calls[len(calls)-1].Args[1].(dockerclient.ContainerConfig)
 	return name, cfg
+}
+
+func TestTheDefaultImageHasACopyOnGHCR(t *testing.T) {
+	_, ok := pull.Copies(postgres.DefaultImage)
+	assert.True(t, ok, "a pull of the default image falls back to its copy, so the copy job must make it")
 }

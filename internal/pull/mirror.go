@@ -19,6 +19,28 @@ type Mirror func(ref string) (string, bool)
 // Amazon ECR Public, where Docker and AWS publish the same images.
 var OfficialImages = HubMirror("library", "public.ecr.aws/docker")
 
+// CopiedImages are the Docker Hub paths of the default images that the Copy
+// images workflow copies to this project's packages on ghcr.io. The list in
+// .github/scripts/copy-images.sh must match it, and a test checks that.
+var CopiedImages = []string{
+	"library/mongo:8.0",
+	"mongodb/mongodb-community-server:8.0-ubi9",
+	"mongodb/mongodb-atlas-local:8.0",
+	"mongodb/mongodb-enterprise-server:8.0-ubi9",
+	"library/postgres:18",
+}
+
+// Copies finds a copied image at its copy on ghcr.io, the last registry a
+// pull tries. Other images have no copy, so a rate limit at their last real
+// registry is still waited out there.
+var Copies Mirror = func(ref string) (string, bool) {
+	path, ok := dockerHubPath(ref)
+	if !ok || !slices.Contains(CopiedImages, path) {
+		return "", false
+	}
+	return "ghcr.io/tophergopher/dbtest/" + path, true
+}
+
 // dockerHubNames are the registry names that mean Docker Hub.
 var dockerHubNames = []string{"docker.io", "index.docker.io", "registry-1.docker.io"}
 
