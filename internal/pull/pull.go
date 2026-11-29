@@ -20,7 +20,9 @@ import (
 )
 
 // pullKey identifies a pull: the daemon's address and the image reference.
-type pullKey struct{ host, image string }
+// pullKey names a pull: the daemon, the image, and for a listed pull every
+// entry, so that pulls of one image from different lists stay apart.
+type pullKey struct{ host, image, list string }
 
 // sharedPull is one pull in progress.
 type sharedPull struct {
@@ -82,9 +84,10 @@ func Shared(ctx context.Context, docker dockerclient.Client, image string, timeo
 // SharedList is Shared for an image the caller names on several registries,
 // in the order to try them, with no mirrors added. A first entry that is
 // missing or private does not stop the pull, since the next entry is the
-// same image elsewhere. It returns the entry that served the image.
+// same image elsewhere. It returns the entry that served the image. refs
+// must not be empty.
 func SharedList(ctx context.Context, docker dockerclient.Client, refs []string, timeout time.Duration) (string, error) {
-	key := pullKey{host: docker.Host(), image: refs[0]}
+	key := pullKey{host: docker.Host(), image: refs[0], list: strings.Join(refs, ",")}
 	p := join(ctx, docker, key, timeout, true, refs...)
 	defer leave(key, p)
 	return p.wait(ctx, timeout)
@@ -276,6 +279,9 @@ func withCause(ended, last error) error {
 // limit can last hours, so it is not waited out while another source
 // remains. Other temporary failures are retried at the same source first.
 func (p *sharedPull) fetch(ctx context.Context, docker dockerclient.Client, host string) (string, error) {
+	if ref, ok := p.listedOnDaemon(ctx, docker); ok {
+		return ref, nil
+	}
 	for i, source := range p.sources {
 		if i > 0 && onDaemon(ctx, docker, source) {
 			return source, nil
@@ -300,6 +306,21 @@ func (p *sharedPull) fetch(ctx context.Context, docker dockerclient.Client, host
 		}
 	}
 	return "", p.failed()
+}
+
+// listedOnDaemon returns the first entry of a listed pull that the daemon
+// already has, so that no registry is asked for an image already there
+// under a later entry's name.
+func (p *sharedPull) listedOnDaemon(ctx context.Context, docker dockerclient.Client) (string, bool) {
+	if !p.listed {
+		return "", false
+	}
+	for _, source := range p.sources {
+		if onDaemon(ctx, docker, source) {
+			return source, true
+		}
+	}
+	return "", false
 }
 
 // onDaemon reports whether the daemon has the image ref names.

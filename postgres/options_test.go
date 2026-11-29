@@ -93,6 +93,7 @@ func TestOptionsThatCannotWorkAreRefused(t *testing.T) {
 		{name: "a start timeout variable that is not a duration", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvStartTimeout: "soon"}},
 		{name: "a start timeout variable that is not positive", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvStartTimeout: "0s"}},
 		{name: "both image variables", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvImage: "17", postgres.EnvImages: "postgres:17"}},
+		{name: "an image list separated by spaces", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvImages: "postgres:17 public.ecr.aws/docker/library/postgres:17"}},
 		{name: "an image list with an entry that is not a reference", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvImages: "postgres:17,not an image"}},
 		{name: "a pull timeout variable that is not a duration", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvPullTimeout: "soon"}},
 		{name: "a pull timeout variable that is not positive", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvPullTimeout: "0s"}},

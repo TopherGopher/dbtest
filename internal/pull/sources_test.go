@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -257,4 +258,45 @@ func TestAListedImageMissingAtItsFirstRegistryComesFromTheNext(t *testing.T) {
 	require.NoError(t, err, "the second entry serves the image")
 	assert.Equal(t, hubImage, ref, "under its own name")
 	assert.Equal(t, refs, pulledRefs(m), "each entry in order, and nothing else")
+}
+
+func TestAListedPullDoesNotJoinAnUnlistedPullOfItsFirstEntry(t *testing.T) {
+	m := bySource(t, nil)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var calls atomic.Int32
+	m.ImagePullFunc = func(ctx context.Context, ref string) error {
+		if ref != secondImage {
+			return nil
+		}
+		if calls.Add(1) == 1 {
+			<-release // the unlisted pull of the first entry hangs
+			return nil
+		}
+		return notOnMirror
+	}
+	go func() { _, _ = Shared(context.Background(), m, secondImage, time.Minute) }()
+	require.Eventually(t, func() bool { return Waiters(t.Name(), secondImage) == 1 }, time.Second, time.Millisecond,
+		"the unlisted pull is under way")
+
+	ref, err := SharedList(context.Background(), m, []string{secondImage, hubImage}, time.Second)
+
+	require.NoError(t, err, "the listed pull has its own sources, so the second entry serves it")
+	assert.Equal(t, hubImage, ref, "rather than waiting on a pull that only knows the first entry")
+}
+
+func TestAListedPullUsesAnyEntryTheDaemonHasWithoutAskingARegistry(t *testing.T) {
+	m := bySource(t, nil)
+	m.ImageInspectFunc = func(_ context.Context, ref string) (dockerclient.ImageInspect, error) {
+		if ref == hubImage {
+			return dockerclient.ImageInspect{}, nil // an earlier run pulled the second entry
+		}
+		return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
+	}
+
+	ref, err := SharedList(context.Background(), m, []string{secondImage, hubImage}, time.Minute)
+
+	require.NoError(t, err, "the image is on the daemon")
+	assert.Equal(t, hubImage, ref, "under the second entry's name")
+	assert.Empty(t, pulledRefs(m), "so no registry is asked, not even the first entry's")
 }

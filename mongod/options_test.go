@@ -213,6 +213,8 @@ func TestOptionsThatCannotWorkAreRefused(t *testing.T) {
 			env: map[string]string{mongod.EnvStartTimeout: "soon"}, want: dockerclient.ErrInvalidArgument},
 		{name: "both image variables set",
 			env: map[string]string{mongod.EnvImage: "mongo:8.0", mongod.EnvImages: "mongo:8.0,public.ecr.aws/docker/library/mongo:8.0"}, want: dockerclient.ErrInvalidArgument},
+		{name: "an image list separated by semicolons",
+			env: map[string]string{mongod.EnvImages: "mongo:8.0;public.ecr.aws/docker/library/mongo:8.0"}, want: dockerclient.ErrInvalidArgument},
 		{name: "an image list with an entry docker would refuse",
 			env: map[string]string{mongod.EnvImages: "mongo:8.0,Bad Ref!!"}, want: dockerclient.ErrInvalidArgument},
 		{name: "a pull timeout in the environment that is not a duration",

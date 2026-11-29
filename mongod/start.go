@@ -106,7 +106,7 @@ func PullImage(ctx context.Context, opts Options) error {
 	if err != nil {
 		return &StartError{Op: OpPullImage, Image: image, Err: err}
 	}
-	announceMirror(cfg.logger, image, pulled)
+	announceMirror(cfg.logger, image, pulled, cfg)
 	return nil
 }
 
@@ -213,7 +213,7 @@ func (c *Container) pullFor(cfg config) func(context.Context, string) (string, e
 		if err != nil {
 			return "", &StartError{Op: OpPullImage, Name: c.Name(), Image: image, Err: err}
 		}
-		announceMirror(c.logger, image, pulled)
+		announceMirror(c.logger, image, pulled, cfg)
 		c.ref = pulled
 		return pulled, nil
 	}

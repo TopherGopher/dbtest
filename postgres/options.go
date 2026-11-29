@@ -18,10 +18,10 @@ const (
 	// EnvImage is the image to run, in any shape WithImage accepts. It is
 	// read only when no option names an image.
 	EnvImage = "DBTEST_POSTGRES_IMAGE"
-	// EnvImages is the image to run on several registries, comma-separated,
-	// in the order a pull tries them. A pull tries only these, with no mirror
-	// added. It is read only when no option names an image, and cannot be
-	// set with EnvImage.
+	// EnvImages names where to pull the image from: the same image under
+	// several names, comma-separated, tried in order. Nothing else is tried,
+	// not even a mirror or a copy on ghcr.io. It is read only when no option
+	// names an image, and cannot be set with EnvImage.
 	EnvImages = "DBTEST_POSTGRES_IMAGES"
 	// EnvStartTimeout is how long to wait for the server, as a Go duration:
 	// "90s".
@@ -243,7 +243,7 @@ func resolveImages(fromOption string) (string, []string, error) {
 		image, err := resolveImage(fromOption)
 		return image, nil, err
 	}
-	if os.Getenv(EnvImage) != "" {
+	if strings.TrimSpace(os.Getenv(EnvImage)) != "" {
 		return "", nil, bothImageVariables(listed)
 	}
 	sources, err := parseImageList(listed)
@@ -258,8 +258,12 @@ func resolveImages(fromOption string) (string, []string, error) {
 func parseImageList(raw string) ([]string, error) {
 	var images []string
 	for _, entry := range strings.Split(raw, ",") {
-		if strings.TrimSpace(entry) == "" {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
 			continue
+		}
+		if strings.ContainsAny(entry, "; \t") {
+			return nil, notOneImage(EnvImages, entry)
 		}
 		image, err := parseImage(EnvImages, entry)
 		if err != nil {

@@ -231,7 +231,11 @@ func pullImage(ctx context.Context, docker dockerclient.Client, cfg config, inSt
 	if errors.As(err, &timedOut) {
 		return "", &pullTimeoutError{err: timedOut, inStart: inStart}
 	}
-	if err == nil && ref != cfg.image {
+	switch {
+	case err != nil, ref == cfg.image:
+	case len(cfg.sources) > 0:
+		cfg.logger.Info("Using a later entry of "+EnvImages+", because an earlier one could not provide the image.", "image", cfg.image, "entry", ref)
+	default:
 		cfg.logger.Info("Using a mirror's copy of the image, because its own registry could not provide it.", "image", cfg.image, "mirror", ref)
 	}
 	return ref, err

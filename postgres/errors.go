@@ -77,6 +77,13 @@ func invalidPullTimeout(d time.Duration) error {
 		fix: "Pass a positive duration, or leave the option out"}
 }
 
+// notOneImage reports an [EnvImages] entry that holds more than one
+// reference, which a separator other than a comma leaves behind.
+func notOneImage(source, entry string) error {
+	return &optionError{option: source, problem: strconv.Quote(entry) + " is more than one image reference",
+		fix: "Separate the entries with commas"}
+}
+
 // bothImageVariables reports [EnvImages] set alongside [EnvImage], when
 // neither would be right to ignore.
 func bothImageVariables(value string) error {

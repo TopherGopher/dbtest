@@ -28,6 +28,7 @@ func FuzzImagesVariable(f *testing.F) {
 		if err != nil {
 			return
 		}
+		assert.NotEmpty(t, images, "a list it accepts has an entry to pull")
 		for _, image := range images {
 			_, err := dockerclient.ParseImageRef(image)
 			assert.NoError(t, err, "%q gave %q, which docker would refuse", raw, image)

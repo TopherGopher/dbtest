@@ -60,14 +60,15 @@ suite. An option beats the variable, and the variable beats the default.
 | Variable | Sets |
 | --- | --- |
 | `MONGOTEST_IMAGE` | The image, in any shape `WithImage` accepts. |
-| `MONGOTEST_IMAGES` | The same image on several registries, comma-separated, in the order a pull tries them. A pull tries only these. Read only when no option names an image, and refused alongside `MONGOTEST_IMAGE`. |
+| `MONGOTEST_IMAGES` | Where to pull the image from: the same image under several names, comma-separated, tried in order. Nothing else is tried, not even a mirror or a copy on ghcr.io. Read only when no option names an image or a version, and refused alongside `MONGOTEST_IMAGE`. |
 | `MONGOTEST_START_TIMEOUT` | The start timeout, as a Go duration such as `90s`. |
 | `DBTEST_PULL_TIMEOUT` | The pull timeout, as a Go duration such as `25m`. |
 | `DBTEST_HOST_IP` | The address containers are reachable at. |
 
 A version from an option combines with an image from the environment:
 `WithImage("7.0")` under `MONGOTEST_IMAGE=mirror.corp.example/mongo` runs
-`mirror.corp.example/mongo:7.0`.
+`mirror.corp.example/mongo:7.0`. This applies to `MONGOTEST_IMAGE`, not
+`MONGOTEST_IMAGES`, which a version option leaves unread.
 
 ### Logging with zap, zerolog or logrus
 

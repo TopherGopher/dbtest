@@ -23,10 +23,10 @@ import (
 const (
 	// EnvImage is the image to run, in any shape WithImage accepts.
 	EnvImage = "MONGOTEST_IMAGE"
-	// EnvImages is the image to run on several registries, comma-separated,
-	// in the order a pull tries them. A pull tries only these, with no mirror
-	// added. It is read only when no option names an image, and cannot be
-	// set with EnvImage.
+	// EnvImages names where to pull the image from: the same image under
+	// several names, comma-separated, tried in order. Nothing else is tried,
+	// not even a mirror or a copy on ghcr.io. It is read only when no option
+	// names an image or a version, and cannot be set with EnvImage.
 	EnvImages = "MONGOTEST_IMAGES"
 	// EnvStartTimeout is how long to wait for mongod, as a Go duration: "90s".
 	EnvStartTimeout = "MONGOTEST_START_TIMEOUT"
@@ -378,8 +378,8 @@ func resolveImages(image MongoImage) (MongoImage, []string, error) {
 		image, err := resolveImage(image)
 		return image, nil, err
 	}
-	if os.Getenv(EnvImage) != "" {
-		return MongoImage{}, nil, environmentError(EnvImages, listed, errBothImageVariables)
+	if strings.TrimSpace(os.Getenv(EnvImage)) != "" {
+		return MongoImage{}, nil, bothImageVariables(listed)
 	}
 	images, err := parseImageList(listed)
 	if err != nil {
@@ -397,12 +397,16 @@ func resolveImages(image MongoImage) (MongoImage, []string, error) {
 func parseImageList(raw string) ([]MongoImage, error) {
 	var images []MongoImage
 	for _, entry := range strings.Split(raw, ",") {
-		if strings.TrimSpace(entry) == "" {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
 			continue
+		}
+		if strings.ContainsAny(entry, "; \t") {
+			return nil, notOneImage(EnvImages, entry)
 		}
 		image, err := parseImage(EnvImages, entry)
 		if err != nil {
-			return nil, environmentError(EnvImages, entry, err)
+			return nil, err
 		}
 		if image, err = withDefaults(image); err != nil {
 			return nil, environmentError(EnvImages, entry, err)
