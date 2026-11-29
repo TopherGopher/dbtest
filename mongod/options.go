@@ -23,6 +23,11 @@ import (
 const (
 	// EnvImage is the image to run, in any shape WithImage accepts.
 	EnvImage = "MONGOTEST_IMAGE"
+	// EnvImages is the image to run on several registries, comma-separated,
+	// in the order a pull tries them. A pull tries only these, with no mirror
+	// added. It is read only when no option names an image, and cannot be
+	// set with EnvImage.
+	EnvImages = "MONGOTEST_IMAGES"
 	// EnvStartTimeout is how long to wait for mongod, as a Go duration: "90s".
 	EnvStartTimeout = "MONGOTEST_START_TIMEOUT"
 	// EnvHostIP is the address containers are reachable at; see WithHostIP.
@@ -332,6 +337,9 @@ type config struct {
 	hostSource string
 	// network and publishHost are the reach's, for that error's advice.
 	network, publishHost string
+	// sources is EnvImages, when it gave the image: every registry a pull
+	// tries, in order.
+	sources []string
 }
 
 // newConfig fills in what the options left open, from the environment and
@@ -349,7 +357,7 @@ func newConfig(opts Options) (config, error) {
 	}
 
 	var err error
-	if c.image, err = resolveImage(c.image.WithVersion(c.version)); err != nil {
+	if c.image, c.sources, err = resolveImages(c.image.WithVersion(c.version)); err != nil {
 		return config{}, err
 	}
 	if c.startTimeout, err = resolveStartTimeout(c.startTimeout); err != nil {
@@ -359,6 +367,52 @@ func newConfig(opts Options) (config, error) {
 		return config{}, err
 	}
 	return c, c.validate()
+}
+
+// resolveImages is resolveImage, unless no option names an image and
+// MONGOTEST_IMAGES is set. Then the image is its first entry, and sources
+// lists every entry for a pull to try.
+func resolveImages(image MongoImage) (MongoImage, []string, error) {
+	listed := os.Getenv(EnvImages)
+	if image != (MongoImage{}) || strings.TrimSpace(listed) == "" {
+		image, err := resolveImage(image)
+		return image, nil, err
+	}
+	if os.Getenv(EnvImage) != "" {
+		return MongoImage{}, nil, environmentError(EnvImages, listed, errBothImageVariables)
+	}
+	images, err := parseImageList(listed)
+	if err != nil {
+		return MongoImage{}, nil, err
+	}
+	sources := make([]string, len(images))
+	for i, image := range images {
+		sources[i] = image.Reference()
+	}
+	return images[0], sources, nil
+}
+
+// parseImageList reads MONGOTEST_IMAGES: references separated by commas,
+// each in any shape WithImage accepts. Blank entries are skipped.
+func parseImageList(raw string) ([]MongoImage, error) {
+	var images []MongoImage
+	for _, entry := range strings.Split(raw, ",") {
+		if strings.TrimSpace(entry) == "" {
+			continue
+		}
+		image, err := parseImage(EnvImages, entry)
+		if err != nil {
+			return nil, environmentError(EnvImages, entry, err)
+		}
+		if image, err = withDefaults(image); err != nil {
+			return nil, environmentError(EnvImages, entry, err)
+		}
+		images = append(images, image)
+	}
+	if len(images) == 0 {
+		return nil, environmentError(EnvImages, raw, ErrEmptyImage)
+	}
+	return images, nil
 }
 
 // resolveImage fills in what the options left open. An option that names a
@@ -375,6 +429,12 @@ func resolveImage(image MongoImage) (MongoImage, error) {
 			image.Version = fromEnv.Version
 		}
 	}
+	return withDefaults(image)
+}
+
+// withDefaults fills in the default repository and version for parts an
+// image leaves out.
+func withDefaults(image MongoImage) (MongoImage, error) {
 	if image.Repository == "" {
 		image.Registry, image.Repository = registryDockerHub, repositoryOfficial
 	}

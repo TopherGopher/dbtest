@@ -21,10 +21,12 @@
 //	base := mongod.DefaultOptions().WithImage("7.0")
 //	c, err := mongod.StartWithOptions(ctx, base.WithReplicaSet("rs0"))
 //
-// Four settings can also come from the environment, so CI can configure a
+// These settings can also come from the environment, so CI can configure a
 // whole suite. An option overrides the variable:
 //
 //	MONGOTEST_IMAGE           the image, in any shape WithImage accepts
+//	MONGOTEST_IMAGES          the image on several registries, comma-separated,
+//	                          in the order to pull from them
 //	MONGOTEST_START_TIMEOUT   how long to wait for mongod, such as "90s"
 //	DBTEST_PULL_TIMEOUT       how long a pull may take, such as "25m"
 //	DBTEST_HOST_IP            the address containers are reachable at

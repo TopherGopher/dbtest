@@ -164,8 +164,14 @@ jobs:
     # Twenty-five minutes outlasts most rate limits there, such as ECR
     # Public's for clients that are not logged in, and stays under the
     # -timeout=30m of each go test.
+    #
+    # The tests ask ghcr.io first, which publishes no pull limit, and the
+    # registries that limit pulls only when it fails. Consumers of the
+    # library keep Docker Hub first.
     env:
       DBTEST_PULL_TIMEOUT: 25m
+      MONGOTEST_IMAGES: ghcr.io/tophergopher/dbtest/library/mongo:8.0,docker.io/library/mongo:8.0,public.ecr.aws/docker/library/mongo:8.0
+      DBTEST_POSTGRES_IMAGES: ghcr.io/tophergopher/dbtest/library/postgres:18,docker.io/library/postgres:18,public.ecr.aws/docker/library/postgres:18
     steps:
     - name: Check out code into the Go module directory
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

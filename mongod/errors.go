@@ -143,6 +143,10 @@ func (e *imageRefError) Unwrap() error { return e.reason }
 
 func (e *imageRefError) Is(target error) bool { return target == dockerclient.ErrInvalidArgument }
 
+// errBothImageVariables is why MONGOTEST_IMAGES is refused when
+// MONGOTEST_IMAGE is set too: neither would be right to ignore.
+var errBothImageVariables = errors.New("MONGOTEST_IMAGE is set too. Set only one of the two")
+
 // errNotADuration is why a MONGOTEST_START_TIMEOUT value is refused.
 var errNotADuration = errors.New(`it is not a positive duration such as "90s" or "2m"`)
 

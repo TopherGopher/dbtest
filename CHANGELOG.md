@@ -36,6 +36,17 @@ two.
   duration is refused before anything starts, with an error that matches
   `dockerclient.ErrInvalidArgument`.
 
+### The pull order can come from the environment
+
+- **`MONGOTEST_IMAGES` and `DBTEST_POSTGRES_IMAGES` name the same image on
+  several registries,** comma-separated, in the order a pull tries them, such
+  as `ghcr.io/tophergopher/dbtest/library/mongo:8.0,docker.io/library/mongo:8.0`.
+  A pull tries only these, with no mirror or copy added, and a missing image
+  at one entry moves on to the next. They are read only when no option names
+  an image. Setting one alongside `MONGOTEST_IMAGE` or
+  `DBTEST_POSTGRES_IMAGE` is refused with an error that matches
+  `dockerclient.ErrInvalidArgument`.
+
 ### Default images fall back to copies on ghcr.io
 
 - **A pull of a default image now tries its copy on ghcr.io last,** after

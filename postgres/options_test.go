@@ -92,15 +92,17 @@ func TestOptionsThatCannotWorkAreRefused(t *testing.T) {
 		{name: "an image variable that is not a reference", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvImage: "not an image"}},
 		{name: "a start timeout variable that is not a duration", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvStartTimeout: "soon"}},
 		{name: "a start timeout variable that is not positive", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvStartTimeout: "0s"}},
+		{name: "both image variables", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvImage: "17", postgres.EnvImages: "postgres:17"}},
+		{name: "an image list with an entry that is not a reference", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvImages: "postgres:17,not an image"}},
 		{name: "a pull timeout variable that is not a duration", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvPullTimeout: "soon"}},
 		{name: "a pull timeout variable that is not positive", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvPullTimeout: "0s"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			m, _ := readyMock(t)
 			for name, value := range tc.env {
 				t.Setenv(name, value)
 			}
-			m, _ := readyMock(t)
 			_, err := start(t, m, tc.opts)
 			assert.ErrorIs(t, err, dockerclient.ErrInvalidArgument, "a mistake in the options is the caller's to correct")
 			if tc.matches != nil {

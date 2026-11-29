@@ -61,13 +61,15 @@ between tests.
 | `WithLogger(l)` | Logs the steps of a start. `*slog.Logger` works. By default nothing is logged, so a first pull, which can take minutes, is silent. |
 | `WithDocker(client)` | A specific Docker client, such as a [double](../docker-clients/dockermock.md). |
 
-Three settings can come from the environment, so CI can set them for a whole
+These settings can come from the environment, so CI can set them for a whole
 suite. An option beats the variable, and the variable beats the default.
 
 | Variable | Sets |
 | --- | --- |
 | `DBTEST_POSTGRES_IMAGE` | The image, in any shape `WithImage` accepts. |
+| `DBTEST_POSTGRES_IMAGES` | The same image on several registries, comma-separated, in the order a pull tries them. A pull tries only these. Read only when no option names an image, and refused alongside `DBTEST_POSTGRES_IMAGE`. |
 | `DBTEST_POSTGRES_START_TIMEOUT` | The start timeout, as a Go duration such as `90s`. |
+| `DBTEST_PULL_TIMEOUT` | The pull timeout, as a Go duration such as `25m`. |
 | `DBTEST_HOST_IP` | The address the tests reach containers at, for a remote or nested daemon. |
 
 ## Which image

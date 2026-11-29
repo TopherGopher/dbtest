@@ -3,7 +3,6 @@ package mongod
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/tophergopher/dbtest/dockerclient"
 	"github.com/tophergopher/dbtest/internal/pull"
@@ -18,8 +17,8 @@ var mongoDBImages = pull.HubMirror("mongodb", "quay.io")
 // as.
 // inStart says the pull is part of Start rather than PullImage, which
 // decides what a timed-out pull advises.
-func pullShared(ctx context.Context, docker dockerclient.Client, image string, timeout time.Duration, inStart bool) (string, error) {
-	ref, err := pull.Shared(ctx, docker, image, timeout, pull.OfficialImages, mongoDBImages, pull.Copies)
+func pullShared(ctx context.Context, docker dockerclient.Client, image string, cfg config, inStart bool) (string, error) {
+	ref, err := pullFrom(ctx, docker, image, cfg)
 	var timedOut *pull.TimeoutError
 	if errors.As(err, &timedOut) {
 		return "", &pullTimeoutError{err: timedOut, inStart: inStart}
@@ -30,6 +29,15 @@ func pullShared(ctx context.Context, docker dockerclient.Client, image string, t
 		return "", &sourcesFailedError{err: err, image: image}
 	}
 	return ref, err
+}
+
+// pullFrom pulls from MONGOTEST_IMAGES's entries when it gave the image, and
+// otherwise from the image's registry, its mirror and its copy.
+func pullFrom(ctx context.Context, docker dockerclient.Client, image string, cfg config) (string, error) {
+	if len(cfg.sources) > 0 {
+		return pull.SharedList(ctx, docker, cfg.sources, cfg.pullTimeout)
+	}
+	return pull.Shared(ctx, docker, image, cfg.pullTimeout, pull.OfficialImages, mongoDBImages, pull.Copies)
 }
 
 // announceMirror logs that an image is used under a mirror's name, which a

@@ -77,6 +77,13 @@ func invalidPullTimeout(d time.Duration) error {
 		fix: "Pass a positive duration, or leave the option out"}
 }
 
+// bothImageVariables reports [EnvImages] set alongside [EnvImage], when
+// neither would be right to ignore.
+func bothImageVariables(value string) error {
+	return &optionError{option: EnvImages, problem: strconv.Quote(value) + " cannot be used while " + EnvImage + " is set too",
+		fix: "Set only one of the two"}
+}
+
 // invalidDurationVariable reports a duration variable, such as
 // EnvStartTimeout, whose value is not a positive duration.
 func invalidDurationVariable(name, value string) error {

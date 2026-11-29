@@ -97,6 +97,7 @@ func serveAt(t testing.TB, address string, handle func(net.Conn)) int {
 // given stand-in for the server behind its published port, and that port.
 func servingMock(t testing.TB, standIn func(net.Conn)) (*dockermock.Mock, int) {
 	t.Helper()
+	t.Setenv(postgres.EnvImages, "") // CI sets it for the integration tests
 	port := serve(t, standIn)
 	return &dockermock.Mock{
 		ContainerCreateFunc: func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {

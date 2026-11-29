@@ -18,6 +18,11 @@ const (
 	// EnvImage is the image to run, in any shape WithImage accepts. It is
 	// read only when no option names an image.
 	EnvImage = "DBTEST_POSTGRES_IMAGE"
+	// EnvImages is the image to run on several registries, comma-separated,
+	// in the order a pull tries them. A pull tries only these, with no mirror
+	// added. It is read only when no option names an image, and cannot be
+	// set with EnvImage.
+	EnvImages = "DBTEST_POSTGRES_IMAGES"
 	// EnvStartTimeout is how long to wait for the server, as a Go duration:
 	// "90s".
 	EnvStartTimeout = "DBTEST_POSTGRES_START_TIMEOUT"
@@ -198,6 +203,9 @@ type config struct {
 	// hostSource says what decided the address to dial, for the error a
 	// start that runs out of time returns. A start sets it.
 	hostSource string
+	// sources is EnvImages, when it gave the image: every registry a pull
+	// tries, in order.
+	sources []string
 }
 
 // newConfig fills in what the options left open, from the environment and
@@ -214,7 +222,7 @@ func newConfig(opts Options) (config, error) {
 		c.logger = dockerclient.NopLogger()
 	}
 	var err error
-	if c.image, err = resolveImage(c.image); err != nil {
+	if c.image, c.sources, err = resolveImages(c.image); err != nil {
 		return config{}, err
 	}
 	if c.startTimeout, err = resolveStartTimeout(c.startTimeout); err != nil {
@@ -224,6 +232,45 @@ func newConfig(opts Options) (config, error) {
 		return config{}, err
 	}
 	return c, c.validate()
+}
+
+// resolveImages is resolveImage, unless no option names an image and
+// [EnvImages] is set. Then the image is its first entry, and sources lists
+// every entry for a pull to try.
+func resolveImages(fromOption string) (string, []string, error) {
+	listed := os.Getenv(EnvImages)
+	if fromOption != "" || strings.TrimSpace(listed) == "" {
+		image, err := resolveImage(fromOption)
+		return image, nil, err
+	}
+	if os.Getenv(EnvImage) != "" {
+		return "", nil, bothImageVariables(listed)
+	}
+	sources, err := parseImageList(listed)
+	if err != nil {
+		return "", nil, err
+	}
+	return sources[0], sources, nil
+}
+
+// parseImageList reads [EnvImages]: references separated by commas, each in
+// any shape WithImage accepts. Blank entries are skipped.
+func parseImageList(raw string) ([]string, error) {
+	var images []string
+	for _, entry := range strings.Split(raw, ",") {
+		if strings.TrimSpace(entry) == "" {
+			continue
+		}
+		image, err := parseImage(EnvImages, entry)
+		if err != nil {
+			return nil, err
+		}
+		images = append(images, image)
+	}
+	if len(images) == 0 {
+		return nil, invalidImage(EnvImages, raw)
+	}
+	return images, nil
 }
 
 // resolveImage takes the image from the option, then [EnvImage], then the

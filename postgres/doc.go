@@ -23,10 +23,12 @@
 //	base := postgres.DefaultOptions().WithImage("17")
 //	c, err := postgres.StartWithOptions(ctx, base.WithLabel("team", "orders"))
 //
-// Four settings can also come from the environment, so CI can configure a
+// These settings can also come from the environment, so CI can configure a
 // whole suite. An option overrides the variable:
 //
 //	DBTEST_POSTGRES_IMAGE           the image, in any shape WithImage accepts
+//	DBTEST_POSTGRES_IMAGES          the image on several registries, comma-separated,
+//	                                in the order to pull from them
 //	DBTEST_POSTGRES_START_TIMEOUT   how long to wait for the server, such as "90s"
 //	DBTEST_PULL_TIMEOUT             how long a pull may take, such as "25m"
 //	DBTEST_HOST_IP                  the address the tests reach containers at

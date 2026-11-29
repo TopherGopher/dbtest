@@ -54,13 +54,15 @@ tests. `Start(ctx)` is `StartWithOptions(ctx, mongod.DefaultOptions())`.
 | `WithLogger(l)` | Logs the steps of a start, at Info and Warn. `*slog.Logger` works; for zap, zerolog or logrus, [wrap it in one](#logging-with-zap-zerolog-or-logrus). By default nothing is logged. Docker requests are not logged here: to see them, build a client with [`dockerapi.WithLogger`](../docker-clients/dockerapi.md#options) and pass it to `WithDocker`. |
 | `WithDocker(client)` | A specific Docker client, such as a [double](#testing-code-that-starts-containers). |
 
-Three settings can come from the environment, so CI can set them for a whole
+These settings can come from the environment, so CI can set them for a whole
 suite. An option beats the variable, and the variable beats the default.
 
 | Variable | Sets |
 | --- | --- |
 | `MONGOTEST_IMAGE` | The image, in any shape `WithImage` accepts. |
+| `MONGOTEST_IMAGES` | The same image on several registries, comma-separated, in the order a pull tries them. A pull tries only these. Read only when no option names an image, and refused alongside `MONGOTEST_IMAGE`. |
 | `MONGOTEST_START_TIMEOUT` | The start timeout, as a Go duration such as `90s`. |
+| `DBTEST_PULL_TIMEOUT` | The pull timeout, as a Go duration such as `25m`. |
 | `DBTEST_HOST_IP` | The address containers are reachable at. |
 
 A version from an option combines with an image from the environment:

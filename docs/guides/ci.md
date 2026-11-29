@@ -114,6 +114,11 @@ worked out.
 - **Pin the image.** The default is `mongo:8.0`, which still moves between
   patch releases. Set `MONGOTEST_IMAGE` to a version, such as `8.0.4`, in the
   job's environment to pin one.
+- **Choose where images come from.** Set `MONGOTEST_IMAGES` to the same image
+  on several registries, comma-separated, to set the order a pull tries them,
+  such as
+  `ghcr.io/tophergopher/dbtest/library/mongo:8.0,docker.io/library/mongo:8.0`.
+  `DBTEST_POSTGRES_IMAGES` does the same for PostgreSQL.
 - **Pull the image once.** Call `mongod.PullImage` in `TestMain`, so the first
   test is not also a download; see
   [Which image](../reference/mongod.md#which-image).

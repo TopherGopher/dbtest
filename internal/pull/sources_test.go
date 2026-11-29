@@ -247,3 +247,14 @@ func TestWhenEverySourceIsRateLimitedTheLastIsWaitedOutThenSkipped(t *testing.T)
 	assert.ErrorIs(t, err, dockerclient.ErrRateLimited, "a later pull is told the limits are spent")
 	assert.Len(t, pulledRefs(m), asked, "without asking any registry")
 }
+
+func TestAListedImageMissingAtItsFirstRegistryComesFromTheNext(t *testing.T) {
+	m := bySource(t, map[string]error{"ghcr.io/": notOnMirror})
+	refs := []string{"ghcr.io/tophergopher/dbtest/library/mongo:8.0", hubImage}
+
+	ref, err := SharedList(context.Background(), m, refs, time.Minute)
+
+	require.NoError(t, err, "the second entry serves the image")
+	assert.Equal(t, hubImage, ref, "under its own name")
+	assert.Equal(t, refs, pulledRefs(m), "each entry in order, and nothing else")
+}

@@ -396,3 +396,34 @@ func TestAnImageThatIsNotCopiedNeverAsksGHCR(t *testing.T) {
 	}
 	assert.Equal(t, "public.ecr.aws/docker/library/mongo:7.0", refs[len(refs)-1], "the pull ends at ECR Public, its last registry")
 }
+
+func TestTheImagesVariableIsTheWholePullOrder(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	notFound := &dockerclient.StatusError{StatusCode: 404, Method: "POST", Path: "/images/create", Message: "manifest unknown"}
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "ghcr.io/") {
+			return notFound
+		}
+		return nil
+	}
+	t.Setenv(mongod.EnvImages, "ghcr.io/tophergopher/dbtest/library/mongo:8.0, docker.io/library/mongo:8.0,,public.ecr.aws/docker/library/mongo:8.0")
+
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m)), "the second entry serves the image")
+
+	assert.Equal(t, []string{"ghcr.io/tophergopher/dbtest/library/mongo:8.0", defaultImage}, pulled(m),
+		"the entries in order, a missing image at the first does not stop the pull, and no mirror is added")
+}
+
+func TestTheImagesVariableAppliesOnlyWhenNoOptionNamesAnImage(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	t.Setenv(mongod.EnvImages, "ghcr.io/tophergopher/dbtest/library/mongo:8.0")
+
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("7.0")), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/mongo:7.0"}, pulled(m), "an option naming a version decides the image")
+}
