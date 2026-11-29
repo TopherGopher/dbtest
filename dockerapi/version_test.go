@@ -33,14 +33,14 @@ func TestCompareVersions(t *testing.T) {
 
 // versionServer returns a fake daemon whose /version reports the given
 // window and a ping route to exercise versioned paths.
-func versionServer(t *testing.T, apiVersion, minVersion string) *dockermock.Daemon {
+func versionServer(t testing.TB, apiVersion, minVersion string) *dockermock.Daemon {
 	fd := newDaemon(t)
 	fd.ServeVersion(apiVersion, minVersion)
 	fd.Handle("GET", "/_ping", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	return fd
 }
 
-func ping(t *testing.T, c *Client) {
+func ping(t testing.TB, c *Client) {
 	t.Helper()
 	resp, err := c.do(context.Background(), http.MethodGet, "/_ping", nil, nil)
 	require.NoError(t, err, "ping through the client must succeed")

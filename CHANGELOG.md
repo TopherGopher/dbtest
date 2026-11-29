@@ -5,6 +5,24 @@ what to do if it affects you.
 
 ## Unreleased
 
+### A container for a test in one call
+
+- **`mongod.Run(tb)` and `postgres.Run(tb)` start a container for a test,**
+  and remove it when the test ends. A failed start fails the test, and so
+  does a container that cannot be removed. `RunWithOptions` is `Run`
+  with the options `StartWithOptions` takes. Use them instead of `Start` plus
+  `t.Cleanup`, which drops the error from `Stop`. They take a `testing.TB`,
+  so a benchmark or a fuzz target can call them too.
+- **`mongod` and `postgres` now import `testing`.** This adds no
+  command-line flags to a program that imports them.
+
+### `dockerclienttest` factories take `testing.TB`
+
+- **`dockerclienttest.Factory` is now `func(tb testing.TB) dockerclient.Client`,
+  and `BenchFactory` is another name for it,** so one function serves both
+  `Conformance` and `Benchmarks`. A factory that takes `*testing.T` or
+  `*testing.B` no longer compiles: change its parameter to `testing.TB`.
+
 ### Pulls retry for longer at the last registry
 
 A pull tries Docker Hub first, then a mirror such as ECR Public. When every
@@ -43,9 +61,9 @@ two.
   as `ghcr.io/tophergopher/dbtest/library/mongo:8.0,docker.io/library/mongo:8.0`.
   Nothing else is tried, not even a mirror or a copy on ghcr.io, and a
   missing image at one entry moves on to the next. They are read only when no
-  option names an image; for mongod, that includes a version. Setting one alongside `MONGOTEST_IMAGE` or
-  `DBTEST_POSTGRES_IMAGE` is refused with an error that matches
-  `dockerclient.ErrInvalidArgument`.
+  option names an image; for mongod, that includes a version. Setting one
+  alongside `MONGOTEST_IMAGE` or `DBTEST_POSTGRES_IMAGE` is refused with an
+  error that matches `dockerclient.ErrInvalidArgument`.
 
 ### Default images fall back to copies on ghcr.io
 

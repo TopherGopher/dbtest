@@ -65,7 +65,7 @@ func containerFake(fd *dockermock.Daemon) *int64 {
 	return &created
 }
 
-func lifecycle(t *testing.T, c *Client, i int) {
+func lifecycle(t testing.TB, c *Client, i int) {
 	t.Helper()
 	ctx := context.Background()
 	id, _, err := c.ContainerCreate(ctx, fmt.Sprintf("par-%d", i), ContainerConfig{Image: "mongo:8"})

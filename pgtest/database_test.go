@@ -16,7 +16,7 @@ import (
 )
 
 // createIn creates a table in a test's database and writes a row to it.
-func createIn(t *testing.T, d *pgtest.Database) {
+func createIn(t testing.TB, d *pgtest.Database) {
 	t.Helper()
 	ctx := context.Background()
 	_, err := d.DB.ExecContext(ctx, "CREATE TABLE people (name text)")
@@ -211,7 +211,7 @@ func TestIntegrationDatabaseForAfterStopFailsTheTest(t *testing.T) {
 
 // attach attaches to a running server and stops the instance when the test
 // ends.
-func attach(t *testing.T, uri string) *pgtest.Instance {
+func attach(t testing.TB, uri string) *pgtest.Instance {
 	t.Helper()
 	inst, err := pgtest.Attach(context.Background(), uri)
 	require.NoError(t, err, "an instance attaches to the server")

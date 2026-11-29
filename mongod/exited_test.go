@@ -56,7 +56,7 @@ func writing(stdout, stderr string, err error) func(context.Context, string, io.
 
 // startUntilExited starts against m and returns the ContainerExitedError the
 // start must fail with.
-func startUntilExited(t *testing.T, m *dockermock.Mock, opts mongod.Options) *mongod.ContainerExitedError {
+func startUntilExited(t testing.TB, m *dockermock.Mock, opts mongod.Options) *mongod.ContainerExitedError {
 	t.Helper()
 	_, err := start(t, m, opts)
 	var exited *mongod.ContainerExitedError

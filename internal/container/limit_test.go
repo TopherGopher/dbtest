@@ -21,7 +21,7 @@ import (
 // previous one back. No test in this package runs in parallel.
 
 // limitStarts sets the limit for one test.
-func limitStarts(t *testing.T, n int) {
+func limitStarts(t testing.TB, n int) {
 	t.Helper()
 	previous := container.SetMaxConcurrentStarts(n)
 	t.Cleanup(func() { container.SetMaxConcurrentStarts(previous) })
@@ -29,7 +29,7 @@ func limitStarts(t *testing.T, n int) {
 
 // shortContext bounds a start that should go ahead, so that a broken limit
 // fails the test quickly instead of hanging it.
-func shortContext(t *testing.T) context.Context {
+func shortContext(t testing.TB) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
@@ -45,7 +45,7 @@ func readyDaemon() *dockermock.Mock {
 // is called, so the start keeps its turn until then. hook is given a
 // function that blocks, and installs it in the spec. The start's error
 // arrives on the channel.
-func holdTurn(t *testing.T, hook func(s *container.Spec, block func())) (release func(), done <-chan error) {
+func holdTurn(t testing.TB, hook func(s *container.Spec, block func())) (release func(), done <-chan error) {
 	t.Helper()
 	held, reached := make(chan struct{}), make(chan struct{})
 	signal := sync.OnceFunc(func() { close(reached) })
@@ -73,7 +73,7 @@ func whileReady(s *container.Spec, block func()) {
 }
 
 // holdSlot starts a container that keeps its turn until release is called.
-func holdSlot(t *testing.T) (release func(), done <-chan error) {
+func holdSlot(t testing.TB) (release func(), done <-chan error) {
 	t.Helper()
 	return holdTurn(t, whileReady)
 }

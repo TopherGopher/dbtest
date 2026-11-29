@@ -25,6 +25,15 @@ the daemon picks, labels the container `mongotest=regression`, and waits up
 to a minute. When the tests run in a container on the same daemon, nothing
 is published: `mongod` joins the network of the tests' container instead.
 
+In a test, call `Run` rather than `Start`. It fails the test if MongoDB does
+not start, and removes the container when the test ends:
+
+```go
+--8<-- "mongod/example_test.go:run"
+```
+
+`RunWithOptions` is `Run` with the options `StartWithOptions` takes.
+
 ## Options
 
 `StartWithOptions` takes an `Options` value. Begin with `DefaultOptions` and
@@ -389,10 +398,10 @@ and holds everything the shell wrote. An image with no shell returns
 ## Cleaning up
 
 `Stop` removes the container, even when the context it is given has already
-ended, so `t.Cleanup(func() { c.Stop(t.Context()) })` works. Containers that
-are never stopped are removed, all at once, when the process gets `SIGINT` or
-`SIGTERM`, and the process then dies of that signal. `SIGKILL` cannot be
-handled.
+ended. In a test, `Run` calls it when the test ends, and fails the test if
+the container cannot be removed. Containers that are never stopped are
+removed, all at once, when the process gets `SIGINT` or `SIGTERM`, and the
+process then dies of that signal. `SIGKILL` cannot be handled.
 
 To remove whatever is left when a run ends normally, call
 `ReapRunningContainers` after `m.Run`:

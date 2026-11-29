@@ -230,7 +230,7 @@ func TestARateLimitMatchesErrRateLimitedHoweverItArrives(t *testing.T) {
 // create` puts them. ResolveDaemon finds them for the context discovery
 // uses, and only then, with that context's address.
 func TestResolveDaemonFindsTheChosenContextsFiles(t *testing.T) {
-	setup := func(t *testing.T, withTLS bool) (configDir, tlsDir string) {
+	setup := func(t testing.TB, withTLS bool) (configDir, tlsDir string) {
 		for _, name := range []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY"} {
 			t.Setenv(name, "")
 		}

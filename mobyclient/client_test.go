@@ -390,7 +390,7 @@ type tarEntry struct {
 
 // readTar decodes a tar archive built by writeTar into a map keyed by entry
 // name, for asserting on the files and directories it produced.
-func readTar(t *testing.T, data []byte) map[string]tarEntry {
+func readTar(t testing.TB, data []byte) map[string]tarEntry {
 	t.Helper()
 	tr := tar.NewReader(bytes.NewReader(data))
 	out := map[string]tarEntry{}
@@ -412,7 +412,7 @@ func readTar(t *testing.T, data []byte) map[string]tarEntry {
 // with the /_ping route the moby client negotiates the API version against
 // on its first request. dockermock.Daemon's ServeFake only registers the
 // /version route dockerapi negotiates against.
-func newTestDaemon(t *testing.T) (*dockermock.Daemon, *dockermock.Fake) {
+func newTestDaemon(t testing.TB) (*dockermock.Daemon, *dockermock.Fake) {
 	t.Helper()
 	d := dockermock.NewDaemon()
 	t.Cleanup(d.Close)

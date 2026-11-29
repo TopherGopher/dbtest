@@ -12,7 +12,7 @@ import (
 
 // Factory returns a client whose daemon starts empty and keeps state for the
 // duration of one test.
-type Factory func(t *testing.T) dockerclient.Client
+type Factory func(tb testing.TB) dockerclient.Client
 
 // TestImage is the image the conformance suite pulls and runs. Nothing is
 // downloaded: the daemon behind the client is a double.
@@ -77,7 +77,7 @@ const TestVolume = "dbtest-conformance"
 
 // conformanceVolume checks that a create that mounts a named volume is
 // accepted, which is how mongod keeps its data between containers.
-func conformanceVolume(t *testing.T, c dockerclient.Client) {
+func conformanceVolume(t testing.TB, c dockerclient.Client) {
 	ctx := context.Background()
 	if err := c.ImagePull(ctx, TestImage); err != nil {
 		t.Fatalf("pulling %s: %v", TestImage, err)
@@ -98,7 +98,7 @@ const TestNetwork = "dbtest-conformance"
 // conformanceNetwork checks that NetworkMode reaches the daemon and that
 // inspect reports the container's address on that network, which is how a
 // container started next to the caller is reached with no published port.
-func conformanceNetwork(t *testing.T, c dockerclient.Client) {
+func conformanceNetwork(t testing.TB, c dockerclient.Client) {
 	ctx := context.Background()
 	if err := c.ImagePull(ctx, TestImage); err != nil {
 		t.Fatalf("pulling %s: %v", TestImage, err)
@@ -137,7 +137,7 @@ func conformanceNetwork(t *testing.T, c dockerclient.Client) {
 
 // conformanceLogs checks ContainerLogsTo returns what the container wrote,
 // which is how a failed start says why mongod stopped.
-func conformanceLogs(t *testing.T, c dockerclient.Client) {
+func conformanceLogs(t testing.TB, c dockerclient.Client) {
 	id := createRunning(t, c)
 	var stdout, stderr bytes.Buffer
 	if err := c.ContainerLogsTo(context.Background(), id, &stdout, &stderr); err != nil {
@@ -156,7 +156,7 @@ func conformanceLogs(t *testing.T, c dockerclient.Client) {
 
 // conformanceImageUser checks ImageInspect passes on the image's user, which
 // decides who owns the key file a replica set with credentials needs.
-func conformanceImageUser(t *testing.T, c dockerclient.Client) {
+func conformanceImageUser(t testing.TB, c dockerclient.Client) {
 	ctx := context.Background()
 	if err := c.ImagePull(ctx, TestImage); err != nil {
 		t.Fatalf("pulling %s: %v", TestImage, err)
@@ -174,7 +174,7 @@ func conformanceImageUser(t *testing.T, c dockerclient.Client) {
 
 // conformanceHealth checks ContainerInspect passes on the health check's
 // status, which is the only sign that some images have finished starting.
-func conformanceHealth(t *testing.T, c dockerclient.Client) {
+func conformanceHealth(t testing.TB, c dockerclient.Client) {
 	ctx := context.Background()
 	id := createRunning(t, c)
 	info, err := c.ContainerInspect(ctx, id)
@@ -188,7 +188,7 @@ func conformanceHealth(t *testing.T, c dockerclient.Client) {
 	}
 }
 
-func conformanceValidation(t *testing.T, c dockerclient.Client) {
+func conformanceValidation(t testing.TB, c dockerclient.Client) {
 	ctx := context.Background()
 	checks := map[string]func() error{
 		"an uppercase image reference": func() error { return c.ImagePull(ctx, "Mongo:8") },
@@ -242,7 +242,7 @@ func conformanceValidation(t *testing.T, c dockerclient.Client) {
 	}
 }
 
-func conformanceNotFound(t *testing.T, c dockerclient.Client) {
+func conformanceNotFound(t testing.TB, c dockerclient.Client) {
 	ctx := context.Background()
 	checks := map[string]func() error{
 		"inspecting an unknown container": func() error {
@@ -274,7 +274,7 @@ func conformanceNotFound(t *testing.T, c dockerclient.Client) {
 }
 
 // createRunning pulls the test image and starts a container from it.
-func createRunning(t *testing.T, c dockerclient.Client) string {
+func createRunning(t testing.TB, c dockerclient.Client) string {
 	t.Helper()
 	ctx := context.Background()
 	if err := c.ImagePull(ctx, TestImage); err != nil {
@@ -297,7 +297,7 @@ func createRunning(t *testing.T, c dockerclient.Client) string {
 	return id
 }
 
-func conformanceLifecycle(t *testing.T, c dockerclient.Client) {
+func conformanceLifecycle(t testing.TB, c dockerclient.Client) {
 	ctx := context.Background()
 	id := createRunning(t, c)
 
@@ -338,7 +338,7 @@ func conformanceLifecycle(t *testing.T, c dockerclient.Client) {
 	}
 }
 
-func conformanceCopy(t *testing.T, c dockerclient.Client) {
+func conformanceCopy(t testing.TB, c dockerclient.Client) {
 	ctx := context.Background()
 	id := createRunning(t, c)
 	files := []dockerclient.File{
@@ -372,7 +372,7 @@ func conformanceCopy(t *testing.T, c dockerclient.Client) {
 	}
 }
 
-func conformanceExec(t *testing.T, c dockerclient.Client) {
+func conformanceExec(t testing.TB, c dockerclient.Client) {
 	ctx := context.Background()
 	id := createRunning(t, c)
 

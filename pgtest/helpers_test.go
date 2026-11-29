@@ -16,7 +16,7 @@ import (
 // and fail rather than skip without one.
 
 // containerExists asks the docker CLI whether a container is still there.
-func containerExists(t *testing.T, id string) bool {
+func containerExists(t testing.TB, id string) bool {
 	t.Helper()
 	out, err := exec.Command("docker", "ps", "-aq", "--no-trunc", "--filter", "id="+id).Output()
 	require.NoError(t, err, "the docker CLI lists containers")
@@ -24,7 +24,7 @@ func containerExists(t *testing.T, id string) bool {
 }
 
 // databaseExists asks the server whether it has a database of that name.
-func databaseExists(t *testing.T, pool *pgxpool.Pool, name string) bool {
+func databaseExists(t testing.TB, pool *pgxpool.Pool, name string) bool {
 	t.Helper()
 	var exists bool
 	err := pool.QueryRow(context.Background(), "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)", name).Scan(&exists)

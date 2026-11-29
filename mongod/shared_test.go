@@ -35,7 +35,7 @@ type sharedDaemon struct {
 
 // onSharedNetwork starts a stand-in for mongod on loopback and returns a
 // daemon that reports it as the container's address on network.
-func onSharedNetwork(t *testing.T, network string, standIn func(net.Conn)) *sharedDaemon {
+func onSharedNetwork(t testing.TB, network string, standIn func(net.Conn)) *sharedDaemon {
 	t.Helper()
 	d := &sharedDaemon{network: network, address: "127.0.0.1", port: serve(t, standIn)}
 	d.mock = runningOn(network, d.address)

@@ -18,7 +18,7 @@ import (
 // parallel.
 
 // limitStarts sets the limit for one test.
-func limitStarts(t *testing.T, n int) {
+func limitStarts(t testing.TB, n int) {
 	t.Helper()
 	previous := mongod.SetMaxConcurrentStarts(n)
 	t.Cleanup(func() { mongod.SetMaxConcurrentStarts(previous) })
@@ -26,7 +26,7 @@ func limitStarts(t *testing.T, n int) {
 
 // holdStart starts a container whose daemon does not finish starting it
 // until release is called, so the start keeps its turn until then.
-func holdStart(t *testing.T) (release func()) {
+func holdStart(t testing.TB) (release func()) {
 	t.Helper()
 	first, _ := readyMock(t)
 	held, starting := make(chan struct{}), make(chan struct{})
@@ -59,7 +59,7 @@ func holdStart(t *testing.T) (release func()) {
 
 // startShortly starts a container with a short deadline, so a broken limit
 // fails the test quickly instead of hanging it.
-func startShortly(t *testing.T, m *dockermock.Mock, opts mongod.Options) (*mongod.Container, error) {
+func startShortly(t testing.TB, m *dockermock.Mock, opts mongod.Options) (*mongod.Container, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -89,7 +89,7 @@ func TestAStartBeyondTheLimitWaitsForAnotherToFinish(t *testing.T) {
 
 // notAnswering is a mocked daemon whose container runs, but where nothing
 // answers at the published port, as for a wrong address.
-func notAnswering(t *testing.T) *dockermock.Mock {
+func notAnswering(t testing.TB) *dockermock.Mock {
 	t.Helper()
 	m, _ := readyMock(t)
 	dead := closedPort(t)

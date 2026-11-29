@@ -20,7 +20,7 @@ import (
 // that is the whole point of a reaper, since a signal arrives once for the
 // process and not once per caller -- so tests have to clean up after
 // themselves rather than getting a fresh instance each.
-func resetForTest(t *testing.T) {
+func resetForTest(t testing.TB) {
 	t.Helper()
 	stopForTest()
 	t.Cleanup(stopForTest)

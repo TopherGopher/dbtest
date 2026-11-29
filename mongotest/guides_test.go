@@ -132,7 +132,7 @@ func TestIntegrationAClientOfYourOwnConnectsWithURI(t *testing.T) /* --8<-- [sta
 
 // startMongo connects to the server MONGODB_URI names, such as a CI service
 // container, and starts one in a container when the variable is unset.
-func startMongo(t *testing.T) *mongotest.Instance {
+func startMongo(t testing.TB) *mongotest.Instance {
 	t.Helper()
 	uri := os.Getenv("MONGODB_URI")
 	if uri == "" {

@@ -98,6 +98,25 @@ func ExampleStartWithOptions() {
 	// postgres postgres
 }
 
+// Run needs no options, and the test needs no cleanup of its own. This
+// example is compiled but not run, because it talks to a real Docker daemon.
+func ExampleRun() /* --8<-- [start:run] */ {
+	var t *testing.T // the test's own t
+	c := postgres.Run(t)
+
+	// Hand c.URI() to a driver, such as pgx. There is nothing to clean up: the
+	// container is removed when the test ends.
+	_ = c.URI()
+} // --8<-- [end:run]
+
+// RunWithOptions takes the options StartWithOptions takes. This example is
+// compiled but not run, because it talks to a real Docker daemon.
+func ExampleRunWithOptions() {
+	var t *testing.T // the test's own t
+	c := postgres.RunWithOptions(t, postgres.DefaultOptions().WithImage("17").WithLabel("team", "orders"))
+	t.Log(c.Image())
+}
+
 // A mistake in the options is refused before anything is created, with an
 // error to match with errors.Is.
 func ExampleOptions_WithImage_mistake() {

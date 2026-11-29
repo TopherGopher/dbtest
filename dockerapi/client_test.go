@@ -52,7 +52,7 @@ type createBody struct {
 	Image string `json:"Image"`
 }
 
-func roundTrip(t *testing.T, fd *dockermock.Daemon, opts ...Option) {
+func roundTrip(t testing.TB, fd *dockermock.Daemon, opts ...Option) {
 	t.Helper()
 	fd.ServeVersion("1.54", "1.40")
 	fd.Handle("POST", "/containers/create", func(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +150,7 @@ func TestWithLoggerReceivesRequestRecords(t *testing.T) {
 
 // debugRecords returns a logger at Debug that writes JSON, and a function
 // that decodes what it has written so far, one map per record.
-func debugRecords(t *testing.T) (*slog.Logger, func() []map[string]any) {
+func debugRecords(t testing.TB) (*slog.Logger, func() []map[string]any) {
 	t.Helper()
 	var out strings.Builder
 	logger := slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -231,7 +231,7 @@ func TestADroppedRequestRecordIsNotBuilt(t *testing.T) {
 
 // writeTLSContext makes a docker context named remote, current through
 // DOCKER_CONTEXT, that reaches host with ca.pem as its TLS file.
-func writeTLSContext(t *testing.T, host string, caPEM []byte) {
+func writeTLSContext(t testing.TB, host string, caPEM []byte) {
 	t.Helper()
 	for _, name := range []string{"DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"} {
 		t.Setenv(name, "")

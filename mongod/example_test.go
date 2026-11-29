@@ -86,6 +86,25 @@ func ExampleStartWithOptions() {
 	// Output: docker.io/library/mongo:7.0 rs0
 }
 
+// Run needs no options, and the test needs no cleanup of its own. This
+// example is compiled but not run, because it talks to a real Docker daemon.
+func ExampleRun() /* --8<-- [start:run] */ {
+	var t *testing.T // the test's own t
+	c := mongod.Run(t)
+
+	// Hand c.URI() to a MongoDB driver. There is nothing to clean up: the
+	// container is removed when the test ends.
+	_ = c.URI()
+} // --8<-- [end:run]
+
+// RunWithOptions takes the options StartWithOptions takes. This example is
+// compiled but not run, because it talks to a real Docker daemon.
+func ExampleRunWithOptions() {
+	var t *testing.T // the test's own t
+	c := mongod.RunWithOptions(t, mongod.DefaultOptions().WithImage("7.0").WithReplicaSet("rs0"))
+	t.Log(c.Image(), c.ReplicaSet())
+}
+
 // Fetch the image once, in TestMain, so that tests starting in parallel do
 // not each find it missing. An image the daemon already has is left alone.
 func ExamplePullImage() {

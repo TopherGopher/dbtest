@@ -6,9 +6,11 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -473,4 +475,68 @@ func rootUser(t testing.TB, request dockerclient.ContainerConfig) (username, pas
 	require.Equal(t, env["MONGO_INITDB_ROOT_USERNAME"], env["MONGODB_INITDB_ROOT_USERNAME"], "both images get the username")
 	require.Equal(t, env["MONGO_INITDB_ROOT_PASSWORD"], env["MONGODB_INITDB_ROOT_PASSWORD"], "and both carry the password")
 	return env["MONGO_INITDB_ROOT_USERNAME"], env["MONGO_INITDB_ROOT_PASSWORD"]
+}
+
+// testStandIn stands in for a test, so a test can see what a helper reports
+// without failing itself. It keeps the cleanups the helper registers until
+// end runs them. Fatal ends the goroutine, as it does a test's, so call the
+// helper through inGoroutine. Skip is left to the real test: a helper that
+// skips shows there.
+type testStandIn struct {
+	testing.TB
+	cleanups []func()
+	failures []error
+	failed   bool
+	stopped  bool
+}
+
+func (s *testStandIn) Cleanup(f func()) { s.cleanups = append(s.cleanups, f) }
+
+func (s *testStandIn) Fail() { s.failed = true }
+
+func (s *testStandIn) Failed() bool { return s.failed }
+
+func (s *testStandIn) Error(args ...any) { s.fail(args) }
+
+func (s *testStandIn) Errorf(format string, args ...any) {
+	s.Fail()
+	s.failures = append(s.failures, fmt.Errorf(format, args...))
+}
+
+func (s *testStandIn) Fatal(args ...any) { s.fail(args); s.FailNow() }
+
+func (s *testStandIn) Fatalf(format string, args ...any) { s.Errorf(format, args...); s.FailNow() }
+
+func (s *testStandIn) FailNow() { s.Fail(); s.stopped = true; runtime.Goexit() }
+
+// fail marks the test failed and keeps the errors among what the helper
+// reported.
+func (s *testStandIn) fail(args []any) {
+	s.Fail()
+	for _, arg := range args {
+		if err, ok := arg.(error); ok {
+			s.failures = append(s.failures, err)
+		}
+	}
+}
+
+// failure is everything the helper reported, as one error.
+func (s *testStandIn) failure() error { return errors.Join(s.failures...) }
+
+// end runs the cleanups, last first, as the end of a test does.
+func (s *testStandIn) end() {
+	for i := len(s.cleanups) - 1; i >= 0; i-- {
+		inGoroutine(s.cleanups[i])
+	}
+}
+
+// inGoroutine runs f in a goroutine of its own and waits for it, so that a
+// testStandIn's Fatal ends f and not the caller.
+func inGoroutine(f func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	<-done
 }

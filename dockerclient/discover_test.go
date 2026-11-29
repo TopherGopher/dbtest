@@ -18,7 +18,7 @@ func env(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
-func writeContext(t *testing.T, configDir, name, host string) {
+func writeContext(t testing.TB, configDir, name, host string) {
 	t.Helper()
 	sum := sha256.Sum256([]byte(name))
 	dir := filepath.Join(configDir, "contexts", "meta", hex.EncodeToString(sum[:]))

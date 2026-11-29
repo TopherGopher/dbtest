@@ -13,7 +13,7 @@ import (
 // recordWaits replaces the wait between attempts with one that returns at
 // once, as if the time had passed, and returns the waits asked for. The pull
 // counts that time, so it still stops at its deadline.
-func recordWaits(t *testing.T) *[]time.Duration {
+func recordWaits(t testing.TB) *[]time.Duration {
 	var waits []time.Duration
 	SetWait(t, func(_ context.Context, d time.Duration) error {
 		waits = append(waits, d)

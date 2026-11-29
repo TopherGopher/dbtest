@@ -23,7 +23,7 @@ type tarEntry struct {
 	body string
 }
 
-func readTar(t *testing.T, b []byte) []tarEntry {
+func readTar(t testing.TB, b []byte) []tarEntry {
 	t.Helper()
 	tr := tar.NewReader(bytes.NewReader(b))
 	var got []tarEntry

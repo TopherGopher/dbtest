@@ -1,0 +1,70 @@
+package postgres_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/postgres"
+)
+
+// The container lasts as long as the test that asked for it, and is gone
+// once that test ends, without the test removing it.
+func TestRunRemovesTheContainerWhenTheTestEnds(t *testing.T) {
+	m, _ := readyMock(t)
+	t.Run("a test that needs a container", func(t *testing.T) {
+		c := postgres.RunWithOptions(t, postgres.DefaultOptions().WithDocker(m))
+		require.NotNil(t, c, "Run hands back the running container")
+		assert.Empty(t, m.CallsTo("ContainerRemove"), "the container lasts while the test runs")
+	})
+	assert.Len(t, m.CallsTo("ContainerRemove"), 1, "the container is removed when the test ends")
+}
+
+// A start that fails stops the test there, carrying the reason, so the test
+// never goes on with no container.
+func TestRunFailsTheTestWhenTheStartFails(t *testing.T) {
+	refused := errors.New("the daemon refused the create")
+	m, _ := readyMock(t)
+	m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
+		return "", nil, refused
+	}
+	tb := &testStandIn{TB: t}
+
+	returned := false
+	inGoroutine(func() {
+		postgres.RunWithOptions(tb, postgres.DefaultOptions().WithDocker(m))
+		returned = true
+	})
+
+	assert.True(t, tb.Failed(), "a failed start fails the test")
+	assert.True(t, tb.stopped, "a failed start stops the test")
+	assert.False(t, returned, "the test goes no further than the failed start")
+	assert.ErrorIs(t, tb.failure(), refused, "the failure carries why the start failed")
+}
+
+// A container that could not be removed fails the test, so it is not left
+// running unnoticed.
+func TestRunReportsAContainerThatCouldNotBeRemoved(t *testing.T) {
+	refused := errors.New("the daemon refused the removal")
+	m, _ := readyMock(t)
+	m.ContainerRemoveFunc = func(context.Context, string, dockerclient.RemoveOptions) error {
+		return refused
+	}
+	tb := &testStandIn{TB: t}
+	var c *postgres.Container
+	inGoroutine(func() { c = postgres.RunWithOptions(tb, postgres.DefaultOptions().WithDocker(m)) })
+	require.False(t, tb.Failed(), "the start itself succeeds")
+	// Let the removal through in the end, or the reaper would still hold
+	// the container when a later test reaps.
+	t.Cleanup(func() {
+		m.ContainerRemoveFunc = nil
+		assert.NoError(t, c.Stop(context.Background()), "a second Stop removes the container")
+	})
+
+	tb.end()
+
+	assert.ErrorIs(t, tb.failure(), refused, "the test fails with why the container stayed")
+}

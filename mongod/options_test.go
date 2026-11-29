@@ -150,7 +150,7 @@ func TestWithMongodArgsReachMongod(t *testing.T) {
 }
 
 func TestTheStartTimeout(t *testing.T) {
-	waits := func(t *testing.T, opts mongod.Options) time.Duration {
+	waits := func(t testing.TB, opts mongod.Options) time.Duration {
 		m := notReadyMock(t)
 		_, err := start(t, m, opts)
 		var notReady *mongod.NotReadyError
