@@ -41,10 +41,11 @@ func (c *Container) ID() string { return c.ctr.ID() }
 func (c *Container) Name() string { return c.ctr.Name() }
 
 // Image returns the reference of the image the container runs. When the
-// image came from a mirror, this is the mirror's reference for it.
+// image came from a mirror or a copy, this is that registry's reference for it.
 //
 //	docker.io/library/postgres:18
 //	public.ecr.aws/docker/library/postgres:18
+//	ghcr.io/tophergopher/dbtest/library/postgres:18
 func (c *Container) Image() string { return c.ref }
 
 // Host returns the address the server is reachable at from this process. It

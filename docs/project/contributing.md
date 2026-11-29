@@ -176,11 +176,11 @@ git push --atomic origin vX.Y.Z mongotest/vX.Y.Z mongotestv2/vX.Y.Z exporter/vX.
 ## Image copies
 
 The Copy images workflow (`.github/workflows/copy-images.yml`) copies each
-MongoDB image the library uses by default to this repository's packages on
-ghcr.io. The copies are a last resort for the library's pulls, after Docker
-Hub and its mirror; the library starts using them in a follow-up to #111,
-once they are published. Each copy keeps its Docker Hub path: `mongo:8.0`,
-whose full path is `library/mongo:8.0`, becomes
+default image of `mongod` and `postgres` to this repository's packages on
+ghcr.io. The library tries a copy last, after Docker Hub and its mirror. The
+list in `.github/scripts/copy-images.sh` must match `pull.CopiedImages` in
+`internal/pull/mirror.go`, and a test checks that. Each copy keeps its Docker
+Hub path: `mongo:8.0`, whose full path is `library/mongo:8.0`, becomes
 `ghcr.io/tophergopher/dbtest/library/mongo:8.0`. Each copy has the same
 digest as its source. The workflow runs twice a day, and can be started by
 hand from the Actions page.
@@ -195,10 +195,12 @@ hand from the Actions page.
   `.github/scripts/copy-images.sh` to match. Make the new package public
   after the next run.
 - **If a run fails,** its log names each image that was not copied, and why.
-  The other images are still copied. The images are copied from ECR Public
-  and quay.io; if either is unavailable, the next run tries again. If a
-  copy's digest differs from its source's, the log names the package version
-  to delete.
+  The other images are still copied. Each image is copied from its mirror,
+  ECR Public or quay.io. If the mirror still cannot be read or copied from
+  after about fifteen minutes of retries, the image is copied from Docker Hub
+  instead. If Docker Hub also fails, the next run tries again. If a copy's
+  digest differs from its source's, the log names the package version to
+  delete.
 
 ## The standard
 

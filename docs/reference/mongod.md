@@ -54,18 +54,21 @@ tests. `Start(ctx)` is `StartWithOptions(ctx, mongod.DefaultOptions())`.
 | `WithLogger(l)` | Logs the steps of a start, at Info and Warn. `*slog.Logger` works; for zap, zerolog or logrus, [wrap it in one](#logging-with-zap-zerolog-or-logrus). By default nothing is logged. Docker requests are not logged here: to see them, build a client with [`dockerapi.WithLogger`](../docker-clients/dockerapi.md#options) and pass it to `WithDocker`. |
 | `WithDocker(client)` | A specific Docker client, such as a [double](#testing-code-that-starts-containers). |
 
-Three settings can come from the environment, so CI can set them for a whole
+These settings can come from the environment, so CI can set them for a whole
 suite. An option beats the variable, and the variable beats the default.
 
 | Variable | Sets |
 | --- | --- |
 | `MONGOTEST_IMAGE` | The image, in any shape `WithImage` accepts. |
+| `MONGOTEST_IMAGES` | Where to pull the image from: the same image under several names, comma-separated, tried in order. Nothing else is tried, not even a mirror or a copy on ghcr.io. Read only when no option names an image or a version, and refused alongside `MONGOTEST_IMAGE`. |
 | `MONGOTEST_START_TIMEOUT` | The start timeout, as a Go duration such as `90s`. |
+| `DBTEST_PULL_TIMEOUT` | The pull timeout, as a Go duration such as `25m`. |
 | `DBTEST_HOST_IP` | The address containers are reachable at. |
 
 A version from an option combines with an image from the environment:
 `WithImage("7.0")` under `MONGOTEST_IMAGE=mirror.corp.example/mongo` runs
-`mirror.corp.example/mongo:7.0`.
+`mirror.corp.example/mongo:7.0`. This applies to `MONGOTEST_IMAGE`, not
+`MONGOTEST_IMAGES`, which a version option leaves unread.
 
 ### Logging with zap, zerolog or logrus
 
@@ -141,8 +144,11 @@ mongod.DefaultOptions().WithImage("mirror.corp.example/mongo")
 
 A start pulls an image the daemon does not have. Calls to `Start` and
 `PullImage` in one process that need the same image share one pull. A pull
-that fails because a registry is briefly down is tried again for about a
-minute.
+tries Docker Hub, then a mirror, then, for a default image, its copy on
+ghcr.io, as described below. It moves on from each registry except the last
+after about a minute of retries, or at once on a rate limit. At the last, it keeps
+retrying, through rate limits too, until the pull timeout. Each wait is
+random and longer than the last.
 
 When Docker Hub's rate limit refuses a pull, or Docker Hub is still down after
 those retries, the pull tries a mirror that serves the same image:
@@ -152,10 +158,13 @@ those retries, the pull tries a mirror that serves the same image:
 | A Docker official image, such as `mongo` | Amazon ECR Public (`public.ecr.aws/docker`) |
 | An image under `mongodb/`, such as `mongodb/mongodb-community-server` | `quay.io/mongodb` |
 
-Other images have no mirror, and an image you name on another registry, such
-as your own, is pulled from there alone. A pull stops at Docker Hub, without
+Each default image, at its default tag, also has a copy under
+`ghcr.io/tophergopher/dbtest`, which a pull tries last. Other images have no
+mirror or copy, and an image you name on another registry, such as your own,
+is pulled from there alone. A pull stops at Docker Hub, without
 trying the mirror, when the image is missing or private there. The mirrors
-cannot be turned off.
+and copies cannot be turned off. To keep pulls off ghcr.io, pin the image by
+digest or name an image on your own registry.
 
 An image pulled from a mirror keeps the mirror's name, such as
 `public.ecr.aws/docker/library/mongo:8.0`. The container runs under that name,
@@ -210,7 +219,9 @@ something answered that is not `mongod`, `mongod` answered with an error, or
 `mongod` did not say whether it enforces the credentials.
 A start that gets no answer from the daemon ends at the start timeout, unless
 it is pulling an image: the start timeout does not cover a pull, which has
-its own limit, ten minutes by default; see `WithPullTimeout`.
+its own limit, nine minutes by default; see `WithPullTimeout` and
+`DBTEST_PULL_TIMEOUT`. A longer
+pull timeout needs a `go test -timeout` above it.
 
 ## How long a start takes
 

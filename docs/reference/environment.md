@@ -45,7 +45,9 @@ An option beats the variable, and the variable beats the default. See
 | Variable | Sets | Default |
 | --- | --- | --- |
 | `MONGOTEST_IMAGE` | The image: a version, a repository, or a full reference such as `localhost:5000/team/mongo:8` | `docker.io/library/mongo:8.0` |
+| `MONGOTEST_IMAGES` | Where to pull the image from: the same image under several names, comma-separated, tried in order. Nothing else is tried, not even a mirror or a copy on ghcr.io. Read only when no option names an image or a version; refused alongside `MONGOTEST_IMAGE`. | unset |
 | `MONGOTEST_START_TIMEOUT` | The start timeout, as a Go duration | `60s` |
+| `DBTEST_PULL_TIMEOUT` | The pull timeout, as a Go duration; shared with `postgres`. A longer one needs a `go test -timeout` above it. | `9m` |
 | `DBTEST_HOST_IP` | The address containers are reachable at, when the detection is wrong | see [Remote and nested daemons](../guides/remote-daemons.md) |
 
 ## Read by `postgres`
@@ -56,7 +58,9 @@ An option beats the variable, and the variable beats the default. See
 | Variable | Sets | Default |
 | --- | --- | --- |
 | `DBTEST_POSTGRES_IMAGE` | The image: a version, or a reference used as written, such as `postgres:17-alpine`. Read only when no option names an image. | `docker.io/library/postgres:18` |
+| `DBTEST_POSTGRES_IMAGES` | Where to pull the image from: the same image under several names, comma-separated, tried in order. Nothing else is tried, not even a mirror or a copy on ghcr.io. Read only when no option names an image; refused alongside `DBTEST_POSTGRES_IMAGE`. | unset |
 | `DBTEST_POSTGRES_START_TIMEOUT` | The start timeout, as a Go duration | `60s` |
+| `DBTEST_PULL_TIMEOUT` | The pull timeout, as a Go duration; shared with `mongod`. A longer one needs a `go test -timeout` above it. | `9m` |
 | `DBTEST_HOST_IP` | The address the tests reach containers at, for a remote or nested daemon; shared with `mongod` | see [Remote and nested daemons](../guides/remote-daemons.md) |
 
 ## Not read

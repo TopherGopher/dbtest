@@ -3,6 +3,60 @@
 What changed in each release, for someone upgrading: what is different, and
 what to do if it affects you.
 
+## Unreleased
+
+### Pulls retry for longer at the last registry
+
+A pull tries Docker Hub first, then a mirror such as ECR Public. When every
+registry refuses, a test now waits up to nine minutes for the pull, not about
+two.
+
+- **A pull now keeps retrying at the last registry it tries until its pull
+  timeout ends.** Before, it gave up there after about a minute. This waits
+  out a rate limit that takes minutes to clear, such as ECR Public's "Data
+  limit exceeded" for clients that are not logged in. The wait between
+  attempts is still random, and grows each time, up to two minutes. A pull
+  the last registry keeps refusing ends as a timeout error, which matches
+  both `context.DeadlineExceeded` and the refusal, such as
+  `dockerclient.ErrRateLimited`.
+- **A pull still moves on from any registry but the last after about a
+  minute,** so it reaches the mirror promptly when Docker Hub is down.
+- **`mongod.DefaultPullTimeout` and `postgres.DefaultPullTimeout` are now
+  nine minutes, down from ten,** so that a pull that keeps failing returns
+  its error before `go test`'s default `-timeout` of ten minutes ends the
+  test binary. To wait longer, pass a longer `WithPullTimeout` or set
+  `DBTEST_PULL_TIMEOUT`, and pass a `-timeout` above it, such as
+  `go test -timeout 30m ./...`.
+
+### The pull timeout can come from the environment
+
+- **`DBTEST_PULL_TIMEOUT` sets the pull timeout for `mongod` and `postgres`,**
+  as a Go duration such as `25m`, so CI can allow longer without changing
+  code. `WithPullTimeout` overrides it. A value that is not a positive
+  duration is refused before anything starts, with an error that matches
+  `dockerclient.ErrInvalidArgument`.
+
+### The pull order can come from the environment
+
+- **`MONGOTEST_IMAGES` and `DBTEST_POSTGRES_IMAGES` name the same image on
+  several registries,** comma-separated, in the order a pull tries them, such
+  as `ghcr.io/tophergopher/dbtest/library/mongo:8.0,docker.io/library/mongo:8.0`.
+  Nothing else is tried, not even a mirror or a copy on ghcr.io, and a
+  missing image at one entry moves on to the next. They are read only when no
+  option names an image; for mongod, that includes a version. Setting one alongside `MONGOTEST_IMAGE` or
+  `DBTEST_POSTGRES_IMAGE` is refused with an error that matches
+  `dockerclient.ErrInvalidArgument`.
+
+### Default images fall back to copies on ghcr.io
+
+- **A pull of a default image now tries its copy on ghcr.io last,** after
+  Docker Hub and its mirror. Each copy keeps its Docker Hub path and digest:
+  `library/mongo:8.0` becomes `ghcr.io/tophergopher/dbtest/library/mongo:8.0`.
+  `Image()` then returns the ghcr.io name. Only the default images, at their
+  default tags, have a copy: mongod's four default images and postgres's
+  `postgres:18`. To keep pulls off ghcr.io, pin the image by digest or name an
+  image on your own registry.
+
 ## v0.4.0
 
 ### PostgreSQL containers

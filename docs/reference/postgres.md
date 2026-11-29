@@ -56,18 +56,20 @@ between tests.
 | `WithPort(port)` | A fixed host port. Prefer the default: another process can take a port you found free before the container binds it. |
 | `WithHostIP(host)` | The address the tests reach containers at, for a remote or nested daemon; see [Remote and nested daemons](../guides/remote-daemons.md). |
 | `WithStartTimeout(d)` | How long a start waits. The default is one minute, and zero means the default. |
-| `WithPullTimeout(d)` | How long a pull of a missing image may take. The default is ten minutes, and it does not count against the start timeout. |
+| `WithPullTimeout(d)` | How long a pull of a missing image may take. The default is `DBTEST_PULL_TIMEOUT`, or nine minutes if that is unset. A pull does not count against the start timeout. A longer limit needs a `go test -timeout` above it. |
 | `WithName(name)`, `WithLabel(key, value)` | The container's name, and labels besides `mongotest=regression`. |
 | `WithLogger(l)` | Logs the steps of a start. `*slog.Logger` works. By default nothing is logged, so a first pull, which can take minutes, is silent. |
 | `WithDocker(client)` | A specific Docker client, such as a [double](../docker-clients/dockermock.md). |
 
-Three settings can come from the environment, so CI can set them for a whole
+These settings can come from the environment, so CI can set them for a whole
 suite. An option beats the variable, and the variable beats the default.
 
 | Variable | Sets |
 | --- | --- |
 | `DBTEST_POSTGRES_IMAGE` | The image, in any shape `WithImage` accepts. |
+| `DBTEST_POSTGRES_IMAGES` | Where to pull the image from: the same image under several names, comma-separated, tried in order. Nothing else is tried, not even a mirror or a copy on ghcr.io. Read only when no option names an image, and refused alongside `DBTEST_POSTGRES_IMAGE`. |
 | `DBTEST_POSTGRES_START_TIMEOUT` | The start timeout, as a Go duration such as `90s`. |
+| `DBTEST_PULL_TIMEOUT` | The pull timeout, as a Go duration such as `25m`. |
 | `DBTEST_HOST_IP` | The address the tests reach containers at, for a remote or nested daemon. |
 
 ## Which image
@@ -87,7 +89,10 @@ such as Bitnami's, exit at start.
 
 A start pulls an image the daemon does not have. When Docker Hub cannot
 serve an official image, because of its rate limit or an outage, the pull
-tries Amazon ECR Public's copy, and `Image()` returns the ECR name.
+tries the mirror on Amazon ECR Public. For the default image it then tries a
+copy on ghcr.io. `Image()` returns the name of the registry that served the
+image. To keep pulls off ghcr.io, pin the image by digest or name an image on
+your own registry.
 
 Call `PullImage` in `TestMain`, so the download happens once, before any
 test starts. Call `ReapRunningContainers` after `m.Run`; see

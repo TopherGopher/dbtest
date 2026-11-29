@@ -342,6 +342,7 @@ func authMock(t testing.TB) (*dockermock.Mock, int) {
 // given stand-in for mongod listening behind its published port.
 func servingMock(t testing.TB, standIn func(net.Conn)) (*dockermock.Mock, int) {
 	t.Helper()
+	t.Setenv(mongod.EnvImages, "") // CI sets it for the integration tests
 	port := serve(t, standIn)
 	return &dockermock.Mock{
 		ContainerCreateFunc: func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
@@ -419,6 +420,7 @@ func createdName(t testing.TB, m *dockermock.Mock) string {
 // on an address this machine may not have.
 func requestFor(t testing.TB, opts mongod.Options) dockerclient.ContainerConfig {
 	t.Helper()
+	t.Setenv(mongod.EnvImages, "") // CI sets it for the integration tests
 	m := &dockermock.Mock{
 		ContainerCreateFunc: func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
 			return containerID, nil, nil

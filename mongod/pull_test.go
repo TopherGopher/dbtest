@@ -21,6 +21,7 @@ func missingImage(m *dockermock.Mock) {
 }
 
 func TestPullImageLeavesAnImageTheDaemonHasAlone(t *testing.T) {
+	t.Setenv(mongod.EnvImages, "") // CI sets it for the integration tests
 	m := &dockermock.Mock{}
 
 	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m))
@@ -48,6 +49,7 @@ func TestPullImagePullsAnImageTheDaemonLacks(t *testing.T) {
 }
 
 func TestPullImageReportsAPullThatFails(t *testing.T) {
+	t.Setenv(mongod.EnvImages, "") // CI sets it for the integration tests
 	m := &dockermock.Mock{}
 	missingImage(m)
 	refused := errors.New("toomanyrequests: rate limit exceeded")

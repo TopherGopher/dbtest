@@ -212,17 +212,30 @@ func (c *Container) pullFor(cfg config, docker dockerclient.Client) func(context
 	}
 }
 
+// pullFrom pulls from [EnvImages]'s entries when it gave the image, and
+// otherwise from the image's registry, its mirror and its copy.
+func pullFrom(ctx context.Context, docker dockerclient.Client, cfg config) (string, error) {
+	if len(cfg.sources) > 0 {
+		return pull.SharedList(ctx, docker, cfg.sources, cfg.pullTimeout)
+	}
+	return pull.Shared(ctx, docker, cfg.image, cfg.pullTimeout, pull.OfficialImages, pull.Copies)
+}
+
 // pullImage pulls the configured image through the shared pulls, trying
 // Amazon ECR Public for an official image Docker Hub cannot serve, and
 // returns the reference it was pulled as. inStart says the pull is part of
 // a start, which decides what a timed-out pull advises.
 func pullImage(ctx context.Context, docker dockerclient.Client, cfg config, inStart bool) (string, error) {
-	ref, err := pull.Shared(ctx, docker, cfg.image, cfg.pullTimeout, pull.OfficialImages)
+	ref, err := pullFrom(ctx, docker, cfg)
 	var timedOut *pull.TimeoutError
 	if errors.As(err, &timedOut) {
 		return "", &pullTimeoutError{err: timedOut, inStart: inStart}
 	}
-	if err == nil && ref != cfg.image {
+	switch {
+	case err != nil, ref == cfg.image:
+	case len(cfg.sources) > 0:
+		cfg.logger.Info("Using a later entry of "+EnvImages+", because an earlier one could not provide the image.", "image", cfg.image, "entry", ref)
+	default:
 		cfg.logger.Info("Using a mirror's copy of the image, because its own registry could not provide it.", "image", cfg.image, "mirror", ref)
 	}
 	return ref, err

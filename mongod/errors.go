@@ -143,6 +143,20 @@ func (e *imageRefError) Unwrap() error { return e.reason }
 
 func (e *imageRefError) Is(target error) bool { return target == dockerclient.ErrInvalidArgument }
 
+// bothImageVariables reports MONGOTEST_IMAGES set alongside
+// MONGOTEST_IMAGE, when neither would be right to ignore.
+func bothImageVariables(value string) error {
+	return &optionError{option: EnvImages, problem: fmt.Sprintf("%q cannot be used while %s is set too", value, EnvImage),
+		fix: "Set only one of the two"}
+}
+
+// notOneImage reports a MONGOTEST_IMAGES entry that holds more than one
+// reference, which a separator other than a comma leaves behind.
+func notOneImage(source, entry string) error {
+	return &optionError{option: source, problem: fmt.Sprintf("%q is more than one image reference", entry),
+		fix: "Separate the entries with commas"}
+}
+
 // errNotADuration is why a MONGOTEST_START_TIMEOUT value is refused.
 var errNotADuration = errors.New(`it is not a positive duration such as "90s" or "2m"`)
 
@@ -213,7 +227,7 @@ func invalidStartTimeout(d time.Duration) error {
 
 func invalidPullTimeout(d time.Duration) error {
 	return &optionError{option: "WithPullTimeout", problem: d.String() + " is negative",
-		fix: "Pass a positive duration such as WithPullTimeout(20*time.Minute), or leave the option out"}
+		fix: "Pass a positive duration, or leave the option out"}
 }
 
 // environmentError reports an unusable value in an environment variable. A
@@ -264,7 +278,7 @@ type pullTimeoutError struct {
 }
 
 func (e *pullTimeoutError) Error() string {
-	msg := e.err.Error() + ". Allow longer with WithPullTimeout"
+	msg := e.err.Error() + ". Allow longer with WithPullTimeout or " + EnvPullTimeout + ", and run go test with a -timeout above it"
 	if e.inStart {
 		msg += ", or fetch the image first with PullImage"
 	}

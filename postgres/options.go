@@ -18,11 +18,20 @@ const (
 	// EnvImage is the image to run, in any shape WithImage accepts. It is
 	// read only when no option names an image.
 	EnvImage = "DBTEST_POSTGRES_IMAGE"
+	// EnvImages names where to pull the image from: the same image under
+	// several names, comma-separated, tried in order. Nothing else is tried,
+	// not even a mirror or a copy on ghcr.io. It is read only when no option
+	// names an image, and cannot be set with EnvImage.
+	EnvImages = "DBTEST_POSTGRES_IMAGES"
 	// EnvStartTimeout is how long to wait for the server, as a Go duration:
 	// "90s".
 	EnvStartTimeout = "DBTEST_POSTGRES_START_TIMEOUT"
 	// EnvHostIP is the address containers are reachable at; see WithHostIP.
 	EnvHostIP = "DBTEST_HOST_IP"
+	// EnvPullTimeout is how long a pull of a missing image may take, as a Go
+	// duration: "25m". The mongod package reads it too. A longer one needs a
+	// go test -timeout above it.
+	EnvPullTimeout = "DBTEST_PULL_TIMEOUT"
 )
 
 const (
@@ -31,7 +40,7 @@ const (
 	// DefaultStartTimeout is how long a start waits for the server.
 	DefaultStartTimeout = 60 * time.Second
 	// DefaultPullTimeout is how long a pull of a missing image may take.
-	DefaultPullTimeout = 10 * time.Minute
+	DefaultPullTimeout = 9 * time.Minute
 
 	// username and database are the superuser and the database the image
 	// creates.
@@ -143,7 +152,8 @@ func (o Options) WithStartTimeout(d time.Duration) Options {
 }
 
 // WithPullTimeout sets how long a pull of a missing image may take, by a
-// start or by PullImage. Zero means DefaultPullTimeout.
+// start or by PullImage. Zero means [EnvPullTimeout], or [DefaultPullTimeout]
+// if that is unset.
 func (o Options) WithPullTimeout(d time.Duration) Options {
 	o.pullTimeout = d
 	return o
@@ -193,6 +203,9 @@ type config struct {
 	// hostSource says what decided the address to dial, for the error a
 	// start that runs out of time returns. A start sets it.
 	hostSource string
+	// sources is EnvImages, when it gave the image: every registry a pull
+	// tries, in order.
+	sources []string
 }
 
 // newConfig fills in what the options left open, from the environment and
@@ -209,16 +222,59 @@ func newConfig(opts Options) (config, error) {
 		c.logger = dockerclient.NopLogger()
 	}
 	var err error
-	if c.image, err = resolveImage(c.image); err != nil {
+	if c.image, c.sources, err = resolveImages(c.image); err != nil {
 		return config{}, err
 	}
 	if c.startTimeout, err = resolveStartTimeout(c.startTimeout); err != nil {
 		return config{}, err
 	}
-	if c.pullTimeout == 0 {
-		c.pullTimeout = DefaultPullTimeout
+	if c.pullTimeout, err = resolveDuration(c.pullTimeout, EnvPullTimeout, DefaultPullTimeout); err != nil {
+		return config{}, err
 	}
 	return c, c.validate()
+}
+
+// resolveImages is resolveImage, unless no option names an image and
+// [EnvImages] is set. Then the image is its first entry, and sources lists
+// every entry for a pull to try.
+func resolveImages(fromOption string) (string, []string, error) {
+	listed := os.Getenv(EnvImages)
+	if fromOption != "" || strings.TrimSpace(listed) == "" {
+		image, err := resolveImage(fromOption)
+		return image, nil, err
+	}
+	if strings.TrimSpace(os.Getenv(EnvImage)) != "" {
+		return "", nil, bothImageVariables(listed)
+	}
+	sources, err := parseImageList(listed)
+	if err != nil {
+		return "", nil, err
+	}
+	return sources[0], sources, nil
+}
+
+// parseImageList reads [EnvImages]: references separated by commas, each in
+// any shape WithImage accepts. Blank entries are skipped.
+func parseImageList(raw string) ([]string, error) {
+	var images []string
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if strings.ContainsAny(entry, "; \t") {
+			return nil, notOneImage(EnvImages, entry)
+		}
+		image, err := parseImage(EnvImages, entry)
+		if err != nil {
+			return nil, err
+		}
+		images = append(images, image)
+	}
+	if len(images) == 0 {
+		return nil, invalidImage(EnvImages, raw)
+	}
+	return images, nil
 }
 
 // resolveImage takes the image from the option, then [EnvImage], then the
@@ -237,16 +293,22 @@ func resolveImage(fromOption string) (string, error) {
 // resolveStartTimeout takes the timeout from the option, then
 // [EnvStartTimeout], then the default.
 func resolveStartTimeout(fromOption time.Duration) (time.Duration, error) {
+	return resolveDuration(fromOption, EnvStartTimeout, DefaultStartTimeout)
+}
+
+// resolveDuration takes a duration from the option, then the variable name,
+// then the default. A variable that is set must be a positive duration.
+func resolveDuration(fromOption time.Duration, name string, fallback time.Duration) (time.Duration, error) {
 	if fromOption != 0 {
 		return fromOption, nil
 	}
-	raw := os.Getenv(EnvStartTimeout)
+	raw := os.Getenv(name)
 	if raw == "" {
-		return DefaultStartTimeout, nil
+		return fallback, nil
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil || d <= 0 {
-		return 0, invalidStartTimeoutVariable(raw)
+		return 0, invalidDurationVariable(name, raw)
 	}
 	return d, nil
 }

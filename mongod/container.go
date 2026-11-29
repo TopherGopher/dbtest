@@ -49,10 +49,11 @@ func (c *Container) ID() string { return c.ctr.ID() }
 func (c *Container) Name() string { return c.ctr.Name() }
 
 // Image returns the reference of the image the container runs. When the
-// image came from a mirror, this is the mirror's reference for it.
+// image came from a mirror or a copy, this is that registry's reference for it.
 //
 //	docker.io/library/mongo:8.0
 //	public.ecr.aws/docker/library/mongo:8.0
+//	ghcr.io/tophergopher/dbtest/library/mongo:8.0
 func (c *Container) Image() string { return c.ref }
 
 // MongoImage returns the image that was asked for, in its three parts. It

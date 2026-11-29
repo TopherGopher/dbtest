@@ -1,10 +1,12 @@
 package pull
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestWhereAMirrorServesAnImage(t *testing.T) {
@@ -52,6 +54,37 @@ func TestAnImageOffDockerHubOrOutsideTheNamespaceHasNoMirror(t *testing.T) {
 	}
 }
 
+func TestOnlyTheCopiedImagesHaveACopyOnGHCR(t *testing.T) {
+	cases := []struct{ ref, want string }{
+		{"mongo:8.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"},
+		{"docker.io/library/postgres:18", "ghcr.io/tophergopher/dbtest/library/postgres:18"},
+		{"mongodb/mongodb-atlas-local:8.0", "ghcr.io/tophergopher/dbtest/mongodb/mongodb-atlas-local:8.0"},
+	}
+	for _, tc := range cases {
+		got, ok := Copies(tc.ref)
+		assert.True(t, ok, "%s is copied", tc.ref)
+		assert.Equal(t, tc.want, got, "to the same path and tag on ghcr.io")
+	}
+	for _, ref := range []string{"mongo:7.0", "postgres:17", "bitnami/mongodb:8.0", "mongo:8.0@sha256:" + strings.Repeat("d", 64),
+		"public.ecr.aws/docker/library/mongo:8.0", "Not A Reference"} {
+		_, ok := Copies(ref)
+		assert.False(t, ok, "%s is not copied, so it has no copy to fall back to", ref)
+	}
+}
+
+func TestTheCopyJobCopiesExactlyTheImagesPullsFallBackTo(t *testing.T) {
+	script, err := os.ReadFile("../../.github/scripts/copy-images.sh")
+	require.NoError(t, err, "the copy job's script is in the repository")
+	_, rest, found := strings.Cut(string(script), "\nimages=\"")
+	require.True(t, found, "the script lists its images")
+	list, _, _ := strings.Cut(rest, "\"")
+
+	assert.ElementsMatch(t, CopiedImages, strings.Fields(list), "a pull falls back only to a copy the job makes, and the job copies only what pulls use")
+	workflow, err := os.ReadFile("../../.github/workflows/copy-images.yml")
+	require.NoError(t, err, "the copy job's workflow is in the repository")
+	assert.Contains(t, string(workflow), "copy-images.sh "+CopiesRegistry, "the job copies to the registry pulls look in")
+}
+
 // An image reference comes from the caller or the environment, so the
 // mapping must take any text.
 func FuzzHubMirror(f *testing.F) {
@@ -71,6 +104,11 @@ func FuzzHubMirror(f *testing.F) {
 		}
 		if mirrored, ok := mongoDB(ref); ok {
 			assert.True(t, strings.HasPrefix(mirrored, "quay.io/mongodb/"), "a MongoDB image is found only on quay.io")
+		}
+		if copied, ok := Copies(ref); ok {
+			assert.True(t, strings.HasPrefix(copied, "ghcr.io/tophergopher/dbtest/"), "a copy is found only on ghcr.io")
+			_, again := Copies(copied)
+			assert.False(t, again, "and a copy's name is not copied again")
 		}
 	})
 }

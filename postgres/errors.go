@@ -74,14 +74,28 @@ func invalidStartTimeout(d time.Duration) error {
 
 func invalidPullTimeout(d time.Duration) error {
 	return &optionError{option: "WithPullTimeout", problem: d.String() + " is negative",
-		fix: "Pass a positive duration such as WithPullTimeout(20*time.Minute), or leave the option out"}
+		fix: "Pass a positive duration, or leave the option out"}
 }
 
-// invalidStartTimeoutVariable reports an EnvStartTimeout value that is not
-// a positive duration.
-func invalidStartTimeoutVariable(value string) error {
-	return &optionError{option: EnvStartTimeout, problem: strconv.Quote(value) + " is not a positive duration",
-		fix: "Set it to a Go duration such as 90s, or unset it to use the default"}
+// notOneImage reports an [EnvImages] entry that holds more than one
+// reference, which a separator other than a comma leaves behind.
+func notOneImage(source, entry string) error {
+	return &optionError{option: source, problem: strconv.Quote(entry) + " is more than one image reference",
+		fix: "Separate the entries with commas"}
+}
+
+// bothImageVariables reports [EnvImages] set alongside [EnvImage], when
+// neither would be right to ignore.
+func bothImageVariables(value string) error {
+	return &optionError{option: EnvImages, problem: strconv.Quote(value) + " cannot be used while " + EnvImage + " is set too",
+		fix: "Set only one of the two"}
+}
+
+// invalidDurationVariable reports a duration variable, such as
+// EnvStartTimeout, whose value is not a positive duration.
+func invalidDurationVariable(name, value string) error {
+	return &optionError{option: name, problem: strconv.Quote(value) + " is not a positive duration",
+		fix: "Set it to a positive Go duration, such as 2m, or unset it to use the default"}
 }
 
 // The steps of a start, as StartError.Op names them.
@@ -146,7 +160,7 @@ type pullTimeoutError struct {
 }
 
 func (e *pullTimeoutError) Error() string {
-	msg := e.err.Error() + ". Allow longer with WithPullTimeout"
+	msg := e.err.Error() + ". Allow longer with WithPullTimeout or " + EnvPullTimeout + ", and run go test with a -timeout above it"
 	if e.inStart {
 		msg += ", or fetch the image first with PullImage"
 	}

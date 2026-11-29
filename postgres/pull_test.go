@@ -22,6 +22,7 @@ var rateLimited = &dockerclient.PullError{Ref: "docker.io/library/postgres:18",
 // of its own, so that no other test shares its pulls.
 func pullMock(t *testing.T) *dockermock.Mock {
 	t.Helper()
+	t.Setenv(postgres.EnvImages, "") // CI sets it for the integration tests
 	t.Cleanup(pull.ForgetSpentLimits)
 	m, _ := readyMock(t)
 	m.HostFunc = t.Name
@@ -57,6 +58,24 @@ func TestARateLimitedImageComesFromTheMirror(t *testing.T) {
 	_, request := lastCreate(t, m)
 	assert.Equal(t, mirror, request.Image, "the container is created from the mirror's copy")
 	assert.Equal(t, mirror, c.Image(), "and reports it")
+}
+
+// When Docker Hub and ECR Public both refuse, the container runs the copy
+// on ghcr.io.
+func TestWhenDockerHubAndItsMirrorRefuseTheCopyOnGHCRIsRun(t *testing.T) {
+	m := pullMock(t)
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "ghcr.io/") {
+			return nil
+		}
+		return rateLimited
+	}
+
+	c, err := start(t, m, postgres.DefaultOptions())
+
+	require.NoError(t, err, "the copy on ghcr.io serves the image")
+	const copied = "ghcr.io/tophergopher/dbtest/library/postgres:18"
+	assert.Equal(t, copied, c.Image(), "the container runs the copy")
 }
 
 // A failed pull says it was the pull that failed, whether in a start or in
@@ -113,4 +132,32 @@ func lastCreate(t *testing.T, m *dockermock.Mock) (string, dockerclient.Containe
 	name, _ := calls[len(calls)-1].Args[0].(string)
 	cfg, _ := calls[len(calls)-1].Args[1].(dockerclient.ContainerConfig)
 	return name, cfg
+}
+
+func TestTheDefaultImageHasACopyOnGHCR(t *testing.T) {
+	_, ok := pull.Copies(postgres.DefaultImage)
+	assert.True(t, ok, "a pull of the default image falls back to its copy, so the copy job must make it")
+}
+
+func TestTheImagesVariableIsTheWholePullOrder(t *testing.T) {
+	m := pullMock(t)
+	notFound := &dockerclient.StatusError{StatusCode: 404, Method: "POST", Path: "/images/create", Message: "manifest unknown"}
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "ghcr.io/") {
+			return notFound
+		}
+		return nil
+	}
+	t.Setenv(postgres.EnvImages, "ghcr.io/tophergopher/dbtest/library/postgres:18, docker.io/library/postgres:18")
+
+	c, err := start(t, m, postgres.DefaultOptions())
+
+	require.NoError(t, err, "the second entry serves the image")
+	assert.Equal(t, "docker.io/library/postgres:18", c.Image(), "and the container runs it")
+	var refs []string
+	for _, call := range m.CallsTo("ImagePull") {
+		refs = append(refs, call.Args[0].(string))
+	}
+	assert.Equal(t, []string{"ghcr.io/tophergopher/dbtest/library/postgres:18", "docker.io/library/postgres:18"}, refs,
+		"the entries in order, and no mirror is added")
 }

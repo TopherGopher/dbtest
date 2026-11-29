@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,13 +83,15 @@ func TestSourcesAreTriedInOrderUntilOneServesTheImage(t *testing.T) {
 
 func TestATemporaryFailureMovesOnOnlyAfterItsRetries(t *testing.T) {
 	m := bySource(t, map[string]error{"docker.io/": registryDown})
+	waits := recordWaits(t)
 
-	ref, err := Shared(context.Background(), m, hubImage, time.Minute, officialSources...)
+	ref, err := Shared(context.Background(), m, hubImage, 9*time.Minute, officialSources...)
 
 	require.NoError(t, err, "the next source serves the image")
 	assert.Equal(t, mirrorImage, ref, "from ECR")
 	refs := pulledRefs(m)
-	assert.Equal(t, pullAttempts, countRef(refs, hubImage), "Docker Hub is retried before the pull moves on")
+	assert.Equal(t, shortAttempts, countRef(refs, hubImage), "Docker Hub is retried before the pull moves on")
+	assert.LessOrEqual(t, total(*waits), time.Minute, "but for no more than about a minute, however long the pull timeout")
 	assert.Equal(t, mirrorImage, refs[len(refs)-1], "then ECR is asked")
 }
 
@@ -235,13 +238,69 @@ func TestACopyOnTheDaemonIsUsedEvenWhileItsSourceIsRateLimited(t *testing.T) {
 func TestWhenEverySourceIsRateLimitedTheLastIsWaitedOutThenSkipped(t *testing.T) {
 	SetRateLimitMemory(t, time.Hour)
 	m := bySource(t, map[string]error{"docker.io/": rateLimited, "public.ecr.aws/": rateLimited, "mirror.example/": rateLimited})
-	_, err := Shared(context.Background(), m, hubImage, time.Minute, officialSources...)
+	_, err := Shared(context.Background(), m, hubImage, 9*time.Minute, officialSources...)
 	require.ErrorIs(t, err, dockerclient.ErrRateLimited, "every source refused")
-	assert.Equal(t, pullAttempts, countRef(pulledRefs(m), secondImage), "the last source's limit is waited out, as for an image with no mirror")
+	assert.Greater(t, countRef(pulledRefs(m), secondImage), shortAttempts, "the last source's limit is waited out, as for an image with no mirror")
 	asked := len(pulledRefs(m))
 
 	_, err = Shared(context.Background(), m, hubImage, time.Minute, officialSources...)
 
 	assert.ErrorIs(t, err, dockerclient.ErrRateLimited, "a later pull is told the limits are spent")
 	assert.Len(t, pulledRefs(m), asked, "without asking any registry")
+}
+
+func TestAListedImageMissingAtItsFirstRegistryComesFromTheNext(t *testing.T) {
+	m := bySource(t, map[string]error{"ghcr.io/": notOnMirror})
+	refs := []string{"ghcr.io/tophergopher/dbtest/library/mongo:8.0", hubImage}
+
+	ref, err := SharedList(context.Background(), m, refs, time.Minute)
+
+	require.NoError(t, err, "the second entry serves the image")
+	assert.Equal(t, hubImage, ref, "under its own name")
+	assert.Equal(t, refs, pulledRefs(m), "each entry in order, and nothing else")
+}
+
+func TestAListedPullDoesNotJoinAnUnlistedPullOfItsFirstEntry(t *testing.T) {
+	m := bySource(t, nil)
+	release, started := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var calls atomic.Int32
+	m.ImagePullFunc = func(ctx context.Context, ref string) error {
+		if ref != secondImage {
+			return nil
+		}
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release // the unlisted pull of the first entry hangs
+			return nil
+		}
+		return notOnMirror
+	}
+	go func() { _, _ = Shared(context.Background(), m, secondImage, time.Minute) }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		require.Fail(t, "the unlisted pull never asked for the image")
+	}
+
+	ref, err := SharedList(context.Background(), m, []string{secondImage, hubImage}, time.Second)
+
+	require.NoError(t, err, "the listed pull has its own sources, so the second entry serves it")
+	assert.Equal(t, hubImage, ref, "rather than waiting on a pull that only knows the first entry")
+}
+
+func TestAListedPullUsesAnyEntryTheDaemonHasWithoutAskingARegistry(t *testing.T) {
+	m := bySource(t, nil)
+	m.ImageInspectFunc = func(_ context.Context, ref string) (dockerclient.ImageInspect, error) {
+		if ref == hubImage {
+			return dockerclient.ImageInspect{}, nil // an earlier run pulled the second entry
+		}
+		return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
+	}
+
+	ref, err := SharedList(context.Background(), m, []string{secondImage, hubImage}, time.Minute)
+
+	require.NoError(t, err, "the image is on the daemon")
+	assert.Equal(t, hubImage, ref, "under the second entry's name")
+	assert.Empty(t, pulledRefs(m), "so no registry is asked, not even the first entry's")
 }

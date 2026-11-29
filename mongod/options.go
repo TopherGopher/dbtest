@@ -23,17 +23,26 @@ import (
 const (
 	// EnvImage is the image to run, in any shape WithImage accepts.
 	EnvImage = "MONGOTEST_IMAGE"
+	// EnvImages names where to pull the image from: the same image under
+	// several names, comma-separated, tried in order. Nothing else is tried,
+	// not even a mirror or a copy on ghcr.io. It is read only when no option
+	// names an image or a version, and cannot be set with EnvImage.
+	EnvImages = "MONGOTEST_IMAGES"
 	// EnvStartTimeout is how long to wait for mongod, as a Go duration: "90s".
 	EnvStartTimeout = "MONGOTEST_START_TIMEOUT"
 	// EnvHostIP is the address containers are reachable at; see WithHostIP.
 	EnvHostIP = "DBTEST_HOST_IP"
+	// EnvPullTimeout is how long a pull of a missing image may take, as a Go
+	// duration: "25m". The postgres package reads it too. A longer one needs
+	// a go test -timeout above it.
+	EnvPullTimeout = "DBTEST_PULL_TIMEOUT"
 )
 
 const (
 	// DefaultStartTimeout is how long a start waits for mongod.
 	DefaultStartTimeout = 60 * time.Second
 	// DefaultPullTimeout is how long a pull of a missing image may take.
-	DefaultPullTimeout = 10 * time.Minute
+	DefaultPullTimeout = 9 * time.Minute
 	// DefaultUsername is the root user when credentials are generated.
 	DefaultUsername = "mongotest"
 	// RequiredLabelKey and RequiredLabelValue mark every container this
@@ -261,8 +270,9 @@ func (o Options) WithStartTimeout(d time.Duration) Options {
 }
 
 // WithPullTimeout sets how long a pull of a missing image may take, by a
-// start or by PullImage. Zero means DefaultPullTimeout. A call that joins a
-// pull another call started waits no longer than that call's timeout.
+// start or by PullImage. Zero means EnvPullTimeout, or DefaultPullTimeout if
+// that is unset. A call that joins a pull another call started waits no
+// longer than that call's timeout.
 func (o Options) WithPullTimeout(d time.Duration) Options {
 	o.pullTimeout = d
 	return o
@@ -327,6 +337,9 @@ type config struct {
 	hostSource string
 	// network and publishHost are the reach's, for that error's advice.
 	network, publishHost string
+	// sources is EnvImages, when it gave the image: every registry a pull
+	// tries, in order.
+	sources []string
 }
 
 // newConfig fills in what the options left open, from the environment and
@@ -344,16 +357,66 @@ func newConfig(opts Options) (config, error) {
 	}
 
 	var err error
-	if c.image, err = resolveImage(c.image.WithVersion(c.version)); err != nil {
+	if c.image, c.sources, err = resolveImages(c.image.WithVersion(c.version)); err != nil {
 		return config{}, err
 	}
 	if c.startTimeout, err = resolveStartTimeout(c.startTimeout); err != nil {
 		return config{}, err
 	}
-	if c.pullTimeout == 0 {
-		c.pullTimeout = DefaultPullTimeout
+	if c.pullTimeout, err = resolveDuration(c.pullTimeout, EnvPullTimeout, DefaultPullTimeout); err != nil {
+		return config{}, err
 	}
 	return c, c.validate()
+}
+
+// resolveImages is resolveImage, unless no option names an image and
+// MONGOTEST_IMAGES is set. Then the image is its first entry, and sources
+// lists every entry for a pull to try.
+func resolveImages(image MongoImage) (MongoImage, []string, error) {
+	listed := os.Getenv(EnvImages)
+	if image != (MongoImage{}) || strings.TrimSpace(listed) == "" {
+		image, err := resolveImage(image)
+		return image, nil, err
+	}
+	if strings.TrimSpace(os.Getenv(EnvImage)) != "" {
+		return MongoImage{}, nil, bothImageVariables(listed)
+	}
+	images, err := parseImageList(listed)
+	if err != nil {
+		return MongoImage{}, nil, err
+	}
+	sources := make([]string, len(images))
+	for i, image := range images {
+		sources[i] = image.Reference()
+	}
+	return images[0], sources, nil
+}
+
+// parseImageList reads MONGOTEST_IMAGES: references separated by commas,
+// each in any shape WithImage accepts. Blank entries are skipped.
+func parseImageList(raw string) ([]MongoImage, error) {
+	var images []MongoImage
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if strings.ContainsAny(entry, "; \t") {
+			return nil, notOneImage(EnvImages, entry)
+		}
+		image, err := parseImage(EnvImages, entry)
+		if err != nil {
+			return nil, err
+		}
+		if image, err = withDefaults(image); err != nil {
+			return nil, environmentError(EnvImages, entry, err)
+		}
+		images = append(images, image)
+	}
+	if len(images) == 0 {
+		return nil, environmentError(EnvImages, raw, ErrEmptyImage)
+	}
+	return images, nil
 }
 
 // resolveImage fills in what the options left open. An option that names a
@@ -370,6 +433,12 @@ func resolveImage(image MongoImage) (MongoImage, error) {
 			image.Version = fromEnv.Version
 		}
 	}
+	return withDefaults(image)
+}
+
+// withDefaults fills in the default repository and version for parts an
+// image leaves out.
+func withDefaults(image MongoImage) (MongoImage, error) {
 	if image.Repository == "" {
 		image.Registry, image.Repository = registryDockerHub, repositoryOfficial
 	}
@@ -401,16 +470,22 @@ func imageFromEnv() (MongoImage, error) {
 // resolveStartTimeout takes the timeout from the option, then
 // MONGOTEST_START_TIMEOUT, then the default.
 func resolveStartTimeout(fromOption time.Duration) (time.Duration, error) {
+	return resolveDuration(fromOption, EnvStartTimeout, DefaultStartTimeout)
+}
+
+// resolveDuration takes a duration from the option, then the variable name,
+// then the default. A variable that is set must be a positive duration.
+func resolveDuration(fromOption time.Duration, name string, fallback time.Duration) (time.Duration, error) {
 	if fromOption != 0 {
 		return fromOption, nil
 	}
-	raw := os.Getenv(EnvStartTimeout)
+	raw := os.Getenv(name)
 	if raw == "" {
-		return DefaultStartTimeout, nil
+		return fallback, nil
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil || d <= 0 {
-		return 0, environmentError(EnvStartTimeout, raw, errNotADuration)
+		return 0, environmentError(name, raw, errNotADuration)
 	}
 	return d, nil
 }

@@ -20,7 +20,9 @@ import (
 )
 
 // pullKey identifies a pull: the daemon's address and the image reference.
-type pullKey struct{ host, image string }
+// pullKey names a pull: the daemon, the image, and for a listed pull every
+// entry, so that pulls of one image from different lists stay apart.
+type pullKey struct{ host, image, list string }
 
 // sharedPull is one pull in progress.
 type sharedPull struct {
@@ -30,9 +32,11 @@ type sharedPull struct {
 	err      error
 	timedOut bool          // set when the starting caller's pull timeout ended the pull
 	timeout  time.Duration // that pull timeout
+	deadline time.Time     // when that pull timeout ends the pull
 	waiters  int           // guarded by pulls
 	image    string        // the reference asked for
 	sources  []string      // where to pull it from, in order
+	listed   bool          // the caller named every source, so none is the image's own registry
 	// failures holds the sources that have failed so far, current is the
 	// source being pulled, and last is its latest failure. All three are
 	// guarded by pulls. A caller that leaves during the pull is told of them.
@@ -72,7 +76,19 @@ var rateLimitMemory = 5 * time.Minute
 // a *SourcesError.
 func Shared(ctx context.Context, docker dockerclient.Client, image string, timeout time.Duration, mirrors ...Mirror) (string, error) {
 	key := pullKey{host: docker.Host(), image: image}
-	p := join(ctx, docker, key, timeout, sources(image, mirrors...)...)
+	p := join(ctx, docker, key, timeout, false, sources(image, mirrors...)...)
+	defer leave(key, p)
+	return p.wait(ctx, timeout)
+}
+
+// SharedList is Shared for an image the caller names on several registries,
+// in the order to try them, with no mirrors added. A first entry that is
+// missing or private does not stop the pull, since the next entry is the
+// same image elsewhere. It returns the entry that served the image. refs
+// must not be empty.
+func SharedList(ctx context.Context, docker dockerclient.Client, refs []string, timeout time.Duration) (string, error) {
+	key := pullKey{host: docker.Host(), image: refs[0], list: strings.Join(refs, ",")}
+	p := join(ctx, docker, key, timeout, true, refs...)
 	defer leave(key, p)
 	return p.wait(ctx, timeout)
 }
@@ -92,12 +108,12 @@ func (e *TimeoutError) Unwrap() []error { return []error{context.DeadlineExceede
 
 // join returns the pull in progress for key, starting one if there is none,
 // and counts the caller as waiting on it.
-func join(ctx context.Context, docker dockerclient.Client, key pullKey, timeout time.Duration, from ...string) *sharedPull {
+func join(ctx context.Context, docker dockerclient.Client, key pullKey, timeout time.Duration, listed bool, from ...string) *sharedPull {
 	pulls.Lock()
 	defer pulls.Unlock()
 	p := pulls.inProgress[key]
 	if p == nil {
-		p = startPull(ctx, docker, key, timeout, from...)
+		p = startPull(ctx, docker, key, timeout, listed, from...)
 		pulls.inProgress[key] = p
 	}
 	p.waiters++
@@ -106,13 +122,15 @@ func join(ctx context.Context, docker dockerclient.Client, key pullKey, timeout 
 
 // startPull starts a pull bounded by the caller's pull timeout but not by its
 // context, so the caller can leave without failing others waiting on it.
-func startPull(ctx context.Context, docker dockerclient.Client, key pullKey, timeout time.Duration, from ...string) *sharedPull {
+func startPull(ctx context.Context, docker dockerclient.Client, key pullKey, timeout time.Duration, listed bool, from ...string) *sharedPull {
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
-	p := &sharedPull{cancel: cancel, done: make(chan struct{}), timeout: timeout, pause: pullWait, image: key.image, sources: from}
+	deadline, _ := bounded.Deadline()
+	p := &sharedPull{cancel: cancel, done: make(chan struct{}), timeout: timeout, deadline: deadline,
+		pause: pullWait, image: key.image, sources: from, listed: listed}
 	go func() {
 		defer cancel()
 		p.ref, p.err = p.fetch(bounded, docker, key.host)
-		p.timedOut = p.err != nil && errors.Is(bounded.Err(), context.DeadlineExceeded)
+		p.timedOut = p.err != nil && (errors.Is(bounded.Err(), context.DeadlineExceeded) || errors.Is(p.err, errFinalWait))
 		finish(key, p)
 		close(p.done)
 	}()
@@ -188,7 +206,15 @@ func forgetLocked(key pullKey, p *sharedPull) {
 // context, the error is a *TimeoutError. A caller that joined a pull waits
 // no longer than the pull timeout of the caller that started it.
 func (p *sharedPull) wait(ctx context.Context, timeout time.Duration) (string, error) {
-	timer := time.NewTimer(timeout)
+	// A caller whose time ends no sooner than the pull's waits for the pull
+	// itself, so that it sees the pull's own result: a refusal the pull
+	// remembers is recorded before the caller returns. pullGrace still frees
+	// it if a Docker client ignores the pull's context.
+	limit := timeout
+	if until := time.Until(p.deadline); until <= timeout {
+		limit = until + pullGrace
+	}
+	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	select {
 	case <-p.done:
@@ -253,6 +279,9 @@ func withCause(ended, last error) error {
 // limit can last hours, so it is not waited out while another source
 // remains. Other temporary failures are retried at the same source first.
 func (p *sharedPull) fetch(ctx context.Context, docker dockerclient.Client, host string) (string, error) {
+	if ref, ok := p.listedOnDaemon(ctx, docker); ok {
+		return ref, nil
+	}
 	for i, source := range p.sources {
 		if i > 0 && onDaemon(ctx, docker, source) {
 			return source, nil
@@ -264,19 +293,34 @@ func (p *sharedPull) fetch(ctx context.Context, docker dockerclient.Client, host
 		}
 		another := i < len(p.sources)-1
 		p.begin(source)
-		err := p.pullWithRetries(ctx, docker, source, another)
+		attempts, err := p.pullWithRetries(ctx, docker, source, another)
 		if err == nil {
 			return source, nil
 		}
 		p.fail(source, err)
-		if refusedForLong(ctx, err, another) {
+		if refusedForLong(err, another, attempts) {
 			remember(key, err)
 		}
-		if !fallsThrough(ctx, err, i == 0) {
+		if !fallsThrough(ctx, err, i == 0 && !p.listed) {
 			break
 		}
 	}
 	return "", p.failed()
+}
+
+// listedOnDaemon returns the first entry of a listed pull that the daemon
+// already has, so that no registry is asked for an image already there
+// under a later entry's name.
+func (p *sharedPull) listedOnDaemon(ctx context.Context, docker dockerclient.Client) (string, bool) {
+	if !p.listed {
+		return "", false
+	}
+	for _, source := range p.sources {
+		if onDaemon(ctx, docker, source) {
+			return source, true
+		}
+	}
+	return "", false
 }
 
 // onDaemon reports whether the daemon has the image ref names.
@@ -286,13 +330,15 @@ func onDaemon(ctx context.Context, docker dockerclient.Client, ref string) bool 
 }
 
 // refusedForLong reports whether to remember a rate limit's refusal: when
-// another source remains, or when the limit refused every attempt. A pull
-// whose context ended may not have made every attempt.
-func refusedForLong(ctx context.Context, err error, another bool) bool {
+// another source remains, or when the limit refused at least as many
+// attempts as a source with another after it would make. A pull that its
+// callers or a short timeout cut off sooner is not remembered, so the next
+// pull asks again.
+func refusedForLong(err error, another bool, attempts int) bool {
 	if !errors.Is(err, dockerclient.ErrRateLimited) {
 		return false
 	}
-	return another || ctx.Err() == nil
+	return another || attempts >= shortAttempts
 }
 
 // fallsThrough reports whether a failure at one source sends the pull to the
@@ -311,14 +357,26 @@ func fallsThrough(ctx context.Context, err error, ownRegistry bool) bool {
 }
 
 // The daemon already retries a failed request a few times within a second
-// or two. These waits are longer, to outlast a registry that is briefly down,
-// or a rate limit that a burst of pulls set off, and stop after about a
-// minute.
+// or two. These waits are longer. Each is random, up to a ceiling that
+// doubles from firstPullWait, so that many processes do not retry at the same
+// moment. At a source with another after it, a pull gives up after
+// shortAttempts, or shortTime if slow attempts use it up first, so that a
+// registry that is down does not keep it from the next one. At the last source it keeps trying until the
+// next wait would pass the pull timeout, to outlast a rate limit that takes
+// minutes to clear, such as ECR Public's limit for clients that are not
+// logged in.
 const (
-	pullAttempts  = 6
+	shortAttempts = 6
+	shortTime     = time.Minute
 	firstPullWait = 2 * time.Second
-	maxPullWait   = 30 * time.Second
+	shortMaxWait  = 30 * time.Second
+	lastMaxWait   = 2 * time.Minute
 )
+
+// pullGrace is how long past the pull's deadline a caller waits for the
+// pull to end, in case a Docker client does not stop when its context ends.
+// Tests shorten it.
+var pullGrace = 5 * time.Second
 
 // pullWait waits d, or until ctx ends. Tests replace it.
 var pullWait = func(ctx context.Context, d time.Duration) error {
@@ -332,45 +390,88 @@ var pullWait = func(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// pullWithRetries pulls image, trying again after a temporary failure. With
-// stopAtLimit, a rate limit's refusal is returned at once, so the caller
-// can try another source. When ctx ends during a wait, the error matches both the
-// context's error and the last attempt's failure.
-func (p *sharedPull) pullWithRetries(ctx context.Context, docker dockerclient.Client, image string, stopAtLimit bool) error {
-	var err error
-	for attempt := range pullAttempts {
-		if attempt > 0 {
-			if waitErr := p.pause(ctx, backoff(attempt)); waitErr != nil {
-				return withCause(waitErr, err)
-			}
-		}
-		err = docker.ImagePull(ctx, image)
+// pullWithRetries pulls image, trying again after a temporary failure, and
+// returns how many attempts it made. With another, a rate limit's refusal is
+// returned at once, so the caller can try the next source. When ctx ends
+// during a wait, the error matches both the context's error and the last
+// attempt's failure.
+func (p *sharedPull) pullWithRetries(ctx context.Context, docker dockerclient.Client, image string, another bool) (int, error) {
+	r := newRetries(ctx, another)
+	for {
+		err := docker.ImagePull(ctx, image)
 		if err != nil {
 			pulls.Lock()
 			p.last = err
 			pulls.Unlock()
 		}
-		if !worthRetrying(err, stopAtLimit) {
-			return err
+		if !worthRetrying(err, another) {
+			return r.attempts, err
 		}
+		d, more := r.next()
+		if !more && !r.untilDeadline {
+			return r.attempts, err
+		}
+		if waitErr := p.pause(ctx, d); waitErr != nil {
+			return r.attempts, withCause(waitErr, err)
+		}
+		if !more {
+			return r.attempts, withCause(errFinalWait, err)
+		}
+		r.attempts++
 	}
-	return err
 }
 
 // worthRetrying reports whether to try a failed pull again where it failed.
-func worthRetrying(err error, stopAtLimit bool) bool {
-	if stopAtLimit && errors.Is(err, dockerclient.ErrRateLimited) {
+func worthRetrying(err error, another bool) bool {
+	if another && errors.Is(err, dockerclient.ErrRateLimited) {
 		return false
 	}
 	return temporary(err)
 }
 
-// backoff returns how long to wait before the given attempt: a random length
-// up to a ceiling that doubles with each attempt, so that many processes do
-// not retry at the same moment.
-func backoff(attempt int) time.Duration {
-	ceiling := min(firstPullWait<<(attempt-1), maxPullWait)
-	return rand.N(ceiling)
+// errFinalWait ends a pull whose final wait at the last source ended a
+// moment before the pull timeout's deadline passed. The pull timed out all
+// the same.
+var errFinalWait = fmt.Errorf("the pull timeout ended during the final wait: %w", context.DeadlineExceeded)
+
+// retries chooses the wait before each attempt at one source, and when to
+// stop. attempts counts the attempts made.
+type retries struct {
+	attempts int
+	ceiling  time.Duration
+	max      time.Duration
+	// untilDeadline is set for the last source, which stops at the pull
+	// timeout's deadline rather than after shortAttempts.
+	untilDeadline bool
+	start         time.Time
+	deadline      time.Time
+	waited        time.Duration
+}
+
+// newRetries returns the schedule for a source. A pull always has a
+// deadline. If ctx has none, the last source keeps the short schedule.
+func newRetries(ctx context.Context, another bool) *retries {
+	r := &retries{attempts: 1, ceiling: firstPullWait, max: shortMaxWait, start: time.Now()}
+	if deadline, ok := ctx.Deadline(); ok && !another {
+		r.untilDeadline, r.max, r.deadline = true, lastMaxWait, deadline
+	}
+	return r
+}
+
+// next returns the wait before the next attempt, and false if no attempt
+// should follow it. At the last source, the final wait runs into the pull
+// timeout, so the pull ends as a timeout that names the last failure.
+func (r *retries) next() (time.Duration, bool) {
+	d := rand.N(r.ceiling)
+	r.ceiling = min(r.ceiling*2, r.max)
+	// Time passes during the waits and the pulls, but a test's waits return
+	// at once, so whichever has taken longer counts.
+	spent := max(time.Since(r.start), r.waited)
+	r.waited += d
+	if !r.untilDeadline {
+		return d, r.attempts < shortAttempts && spent+d < shortTime
+	}
+	return d, r.start.Add(spent + d).Before(r.deadline)
 }
 
 // temporaryFailures are the parts of a daemon's message that say a pull may

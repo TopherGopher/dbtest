@@ -107,7 +107,10 @@ func TestIntegrationStartNeedsNoOptions(t *testing.T) {
 	require.NoError(t, err, "the default call works")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
-	assert.Equal(t, mongod.ImageDockerHub, c.MongoImage().WithVersion(""), "it runs the default image")
+	// CI's MONGOTEST_IMAGES names the same image on ghcr.io first, so the
+	// registry may differ from Docker Hub's.
+	assert.True(t, strings.HasSuffix(c.MongoImage().Repository, mongod.ImageDockerHub.Repository),
+		"it runs the default image, %s, from whichever registry served it", c.MongoImage())
 	assert.NotEmpty(t, c.MongoImage().Version, "at a version the start filled in")
 	assert.NoError(t, askHello(net.JoinHostPort(c.Host(), strconv.Itoa(c.Port()))), "and mongod answers at the address it reports")
 }

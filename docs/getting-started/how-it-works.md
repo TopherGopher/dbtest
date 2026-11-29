@@ -59,7 +59,7 @@ large table of cases, share one and give each case its own database; see
 | Label | `mongotest=regression` |
 | Credentials | none on loopback; a generated root user when published beyond it ([Who can connect](../reference/mongod.md#who-can-connect)) |
 | Start timeout | one minute, not counting a pull |
-| Pull timeout | ten minutes |
+| Pull timeout | nine minutes, or `DBTEST_PULL_TIMEOUT` |
 
 ## The Docker client
 

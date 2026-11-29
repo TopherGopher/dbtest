@@ -102,11 +102,11 @@ func PullImage(ctx context.Context, opts Options) error {
 		return nil
 	}
 	cfg.logger.Info(pullingMessage, "image", image)
-	pulled, err := pullShared(ctx, docker, image, cfg.pullTimeout, false)
+	pulled, err := pullShared(ctx, docker, image, cfg, false)
 	if err != nil {
 		return &StartError{Op: OpPullImage, Image: image, Err: err}
 	}
-	announceMirror(cfg.logger, image, pulled)
+	announceMirror(cfg.logger, image, pulled, cfg)
 	return nil
 }
 
@@ -209,11 +209,11 @@ func (c *Container) spec(cfg config, r hostaddr.Reach) container.Spec {
 func (c *Container) pullFor(cfg config) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, image string) (string, error) {
 		c.logger.Info(pullingMessage, "image", image)
-		pulled, err := pullShared(ctx, c.docker, image, cfg.pullTimeout, true)
+		pulled, err := pullShared(ctx, c.docker, image, cfg, true)
 		if err != nil {
 			return "", &StartError{Op: OpPullImage, Name: c.Name(), Image: image, Err: err}
 		}
-		announceMirror(c.logger, image, pulled)
+		announceMirror(c.logger, image, pulled, cfg)
 		c.ref = pulled
 		return pulled, nil
 	}
