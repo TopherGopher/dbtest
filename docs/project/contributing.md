@@ -177,7 +177,7 @@ git push --atomic origin vX.Y.Z mongotest/vX.Y.Z mongotestv2/vX.Y.Z exporter/vX.
 
 The Copy images workflow (`.github/workflows/copy-images.yml`) copies each
 default image of `mongod` and `postgres` to this repository's packages on
-ghcr.io. The library pulls a copy last, after Docker Hub and its mirror. The
+ghcr.io. The library tries a copy last, after Docker Hub and its mirror. The
 list in `.github/scripts/copy-images.sh` must match `pull.CopiedImages` in
 `internal/pull/mirror.go`, and a test checks that. Each copy keeps its Docker
 Hub path: `mongo:8.0`, whose full path is `library/mongo:8.0`, becomes

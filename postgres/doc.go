@@ -33,9 +33,10 @@
 //
 // A start pulls an image the daemon does not have. When Docker Hub cannot
 // serve an official image, because of its rate limit or an outage, the pull
-// tries Amazon ECR Public's copy, and for the default image, last, its copy
-// on ghcr.io. Call [PullImage] in TestMain, so the download happens before
-// any test starts.
+// tries the mirror on Amazon ECR Public. For the default image it then tries
+// a copy on ghcr.io. To keep pulls off ghcr.io, pin the image by digest or
+// name an image on your own registry. Call [PullImage] in TestMain, so the
+// download happens before any test starts.
 //
 // # Cleaning up
 //

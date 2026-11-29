@@ -141,9 +141,9 @@ mongod.DefaultOptions().WithImage("mirror.corp.example/mongo")
 
 A start pulls an image the daemon does not have. Calls to `Start` and
 `PullImage` in one process that need the same image share one pull. A pull
-tries Docker Hub, then a mirror, then for a default image its copy on
-ghcr.io, as described below. It leaves each registry but the last after
-about a minute of retries, or at once on a rate limit. At the last, it keeps
+tries Docker Hub, then a mirror, then, for a default image, its copy on
+ghcr.io, as described below. It moves on from each registry except the last
+after about a minute of retries, or at once on a rate limit. At the last, it keeps
 retrying, through rate limits too, until the pull timeout. Each wait is
 random and longer than the last.
 
@@ -160,7 +160,8 @@ Each default image, at its default tag, also has a copy under
 mirror or copy, and an image you name on another registry, such as your own,
 is pulled from there alone. A pull stops at Docker Hub, without
 trying the mirror, when the image is missing or private there. The mirrors
-cannot be turned off.
+and copies cannot be turned off. To keep pulls off ghcr.io, pin the image by
+digest or name an image on your own registry.
 
 An image pulled from a mirror keeps the mirror's name, such as
 `public.ecr.aws/docker/library/mongo:8.0`. The container runs under that name,

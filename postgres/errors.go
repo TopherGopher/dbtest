@@ -146,7 +146,7 @@ type pullTimeoutError struct {
 }
 
 func (e *pullTimeoutError) Error() string {
-	msg := e.err.Error() + ". Allow longer with WithPullTimeout, and run go test with a -timeout above it"
+	msg := e.err.Error() + ". Allow longer with WithPullTimeout or " + EnvPullTimeout + ", and run go test with a -timeout above it"
 	if e.inStart {
 		msg += ", or fetch the image first with PullImage"
 	}

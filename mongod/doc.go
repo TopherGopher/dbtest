@@ -51,9 +51,9 @@
 //
 // A start pulls an image the daemon does not have. Calls to Start and
 // [PullImage] in one process that need the same image share one pull. A pull
-// tries Docker Hub, then a mirror, then for a default image its copy on
-// ghcr.io, as described below. It leaves each registry but the last after
-// about a minute of retries, or at once on a rate limit. At the last, it
+// tries Docker Hub, then a mirror, then, for a default image, its copy on
+// ghcr.io, as described below. It moves on from each registry except the last
+// after about a minute of retries, or at once on a rate limit. At the last, it
 // keeps retrying, through rate limits too, until the pull timeout. Each wait
 // is random and longer than the last.
 //
@@ -66,7 +66,8 @@
 // Other images have no mirror or copy, and an image named on another
 // registry is pulled from there alone. A pull stops at
 // Docker Hub, without trying the mirror, when the image is missing or private
-// there. The mirrors cannot be turned off.
+// there. The mirrors and copies cannot be turned off. To keep pulls off
+// ghcr.io, pin the image by digest or name an image on your own registry.
 //
 // An image pulled from a mirror keeps the mirror's name, such as
 // public.ecr.aws/docker/library/mongo:8.0. The container runs under that
@@ -81,10 +82,9 @@
 // a rate limit.
 //
 // Call PullImage in TestMain, so the download happens before any test
-// starts. A pull may take up to nine minutes, which
-// [Options.WithPullTimeout] changes, and does not count against the wait
-// for mongod, or [EnvPullTimeout] does. A longer pull timeout needs a go
-// test -timeout above it.
+// starts. A pull may take up to nine minutes, and does not count against the
+// wait for mongod. [Options.WithPullTimeout] or [EnvPullTimeout] changes the
+// limit. A longer one needs a go test -timeout above it.
 //
 // Two mistakes are refused up front, because the containers they produce
 // fail without naming the cause: a bare version such as "8.0" for

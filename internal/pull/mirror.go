@@ -30,9 +30,9 @@ var CopiedImages = []string{
 	"library/postgres:18",
 }
 
-// Copies finds a copied image at its copy on ghcr.io, the last registry a
-// pull tries. Other images have no copy, so a rate limit at their last real
-// registry is still waited out there.
+// Copies maps a default image to its copy on ghcr.io, which a pull tries
+// last. Other images have no copy, so a pull keeps retrying at their last
+// registry until the timeout.
 var Copies Mirror = func(ref string) (string, bool) {
 	path, ok := dockerHubPath(ref)
 	if !ok || !slices.Contains(CopiedImages, path) {
