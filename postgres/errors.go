@@ -81,7 +81,7 @@ func invalidPullTimeout(d time.Duration) error {
 // EnvStartTimeout, whose value is not a positive duration.
 func invalidDurationVariable(name, value string) error {
 	return &optionError{option: name, problem: strconv.Quote(value) + " is not a positive duration",
-		fix: "Set it to a Go duration such as 90s, or unset it to use the default"}
+		fix: "Set it to a positive Go duration, such as 2m, or unset it to use the default"}
 }
 
 // The steps of a start, as StartError.Op names them.

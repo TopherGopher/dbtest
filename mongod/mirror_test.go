@@ -390,7 +390,9 @@ func TestAnImageThatIsNotCopiedNeverAsksGHCR(t *testing.T) {
 	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("mongo:7.0"))
 
 	require.ErrorIs(t, err, dockerclient.ErrRateLimited, "Docker Hub and ECR Public refused")
-	for _, ref := range pulled(m) {
+	refs := pulled(m)
+	for _, ref := range refs {
 		assert.False(t, strings.HasPrefix(ref, "ghcr.io/"), "mongo:7.0 has no copy, so ECR Public's limit is waited out instead")
 	}
+	assert.Equal(t, "public.ecr.aws/docker/library/mongo:7.0", refs[len(refs)-1], "the pull ends at ECR Public, its last registry")
 }

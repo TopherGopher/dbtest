@@ -30,15 +30,19 @@ var CopiedImages = []string{
 	"library/postgres:18",
 }
 
+// CopiesRegistry is where the Copy images workflow keeps the copies. The
+// workflow must name the same place, and a test checks that.
+const CopiesRegistry = "ghcr.io/tophergopher/dbtest"
+
 // Copies maps a default image to its copy on ghcr.io, which a pull tries
 // last. Other images have no copy, so a pull keeps retrying at their last
 // registry until the timeout.
-var Copies Mirror = func(ref string) (string, bool) {
+func Copies(ref string) (string, bool) {
 	path, ok := dockerHubPath(ref)
 	if !ok || !slices.Contains(CopiedImages, path) {
 		return "", false
 	}
-	return "ghcr.io/tophergopher/dbtest/" + path, true
+	return CopiesRegistry + "/" + path, true
 }
 
 // dockerHubNames are the registry names that mean Docker Hub.

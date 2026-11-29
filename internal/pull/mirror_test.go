@@ -80,6 +80,9 @@ func TestTheCopyJobCopiesExactlyTheImagesPullsFallBackTo(t *testing.T) {
 	list, _, _ := strings.Cut(rest, "\"")
 
 	assert.ElementsMatch(t, CopiedImages, strings.Fields(list), "a pull falls back only to a copy the job makes, and the job copies only what pulls use")
+	workflow, err := os.ReadFile("../../.github/workflows/copy-images.yml")
+	require.NoError(t, err, "the copy job's workflow is in the repository")
+	assert.Contains(t, string(workflow), "copy-images.sh "+CopiesRegistry, "the job copies to the registry pulls look in")
 }
 
 // An image reference comes from the caller or the environment, so the

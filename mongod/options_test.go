@@ -368,7 +368,7 @@ func TestThePullTimeoutComesFromTheOptionThenTheVariable(t *testing.T) {
 		want    time.Duration
 	}{
 		{name: "the variable", opts: mongod.DefaultOptions(), fromEnv: "40ms", want: 40 * time.Millisecond},
-		{name: "an option over the variable", opts: mongod.DefaultOptions().WithPullTimeout(30 * time.Millisecond), fromEnv: "1h",
+		{name: "an option over the variable", opts: mongod.DefaultOptions().WithPullTimeout(30 * time.Millisecond), fromEnv: "10s",
 			want: 30 * time.Millisecond},
 	}
 	for _, tc := range cases {

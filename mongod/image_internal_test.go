@@ -66,7 +66,19 @@ func TestWhyAnImageIsRefused(t *testing.T) {
 
 func TestEveryDefaultImageHasACopyOnGHCR(t *testing.T) {
 	for _, image := range []MongoImage{ImageDockerHub, ImageCommunity, ImageEnterprise, ImageAtlasLocal} {
-		path := image.Repository + ":" + image.defaultTag()
-		assert.Contains(t, pull.CopiedImages, path, "a pull of the default %s falls back to its copy, so the copy job must make it", image.Repository)
+		t.Setenv(EnvImage, "")
+		c, err := newConfig(DefaultOptions().WithMongoImage(image))
+		require.NoError(t, err, "the default %s is a valid start", image.Repository)
+		_, ok := pull.Copies(c.image.Reference())
+		assert.True(t, ok, "a pull of the default %s falls back to its copy, so the copy job must make it", c.image.Reference())
 	}
+}
+
+func TestAPullTimeoutLeftUnsetIsTheDefault(t *testing.T) {
+	t.Setenv(EnvPullTimeout, "")
+
+	c, err := newConfig(DefaultOptions())
+
+	require.NoError(t, err, "the default options are valid")
+	assert.Equal(t, DefaultPullTimeout, c.pullTimeout, "with no option and no variable, a pull gets the default timeout")
 }
