@@ -65,21 +65,21 @@ func writeContextMeta(t testing.TB, configDir, name, meta string) {
 func TestEveryClientFindsTheSameDaemon(t *testing.T) {
 	cases := []struct {
 		name  string
-		setup func(t *testing.T, configDir string)
+		setup func(t testing.TB, configDir string)
 		want  string // "" where the answer depends on this machine's sockets
 	}{
-		{"DOCKER_HOST", func(t *testing.T, _ string) {
+		{"DOCKER_HOST", func(t testing.TB, _ string) {
 			t.Setenv("DOCKER_HOST", "tcp://build-host:2375")
 		}, "tcp://build-host:2375"},
-		{"DOCKER_CONTEXT", func(t *testing.T, dir string) {
+		{"DOCKER_CONTEXT", func(t testing.TB, dir string) {
 			writeContext(t, dir, "remote", "tcp://10.1.2.3:2375")
 			t.Setenv("DOCKER_CONTEXT", "remote")
 		}, "tcp://10.1.2.3:2375"},
-		{"currentContext in config.json", func(t *testing.T, dir string) {
+		{"currentContext in config.json", func(t testing.TB, dir string) {
 			writeContext(t, dir, "colima", "unix:///home/me/.colima/default/docker.sock")
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"currentContext":"colima"}`), 0o644), "writing config.json")
 		}, "unix:///home/me/.colima/default/docker.sock"},
-		{"nothing set", func(*testing.T, string) {}, ""},
+		{"nothing set", func(testing.TB, string) {}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -217,7 +217,7 @@ func TestDockerTLSVerifyChecksTheServer(t *testing.T) {
 	t.Cleanup(srv.Close)
 	host := "tcp://" + strings.TrimPrefix(srv.URL, "https://")
 
-	inspect := func(t *testing.T, verify string) error {
+	inspect := func(t testing.TB, verify string) error {
 		clearDockerEnv(t)
 		t.Setenv("DOCKER_HOST", host)
 		t.Setenv("DOCKER_CERT_PATH", writeClientCerts(t))

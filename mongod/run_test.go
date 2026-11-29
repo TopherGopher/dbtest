@@ -39,6 +39,7 @@ func TestRunFailsTheTestWhenTheStartFails(t *testing.T) {
 		returned = true
 	})
 
+	assert.True(t, tb.Failed(), "a failed start fails the test")
 	assert.True(t, tb.stopped, "a failed start stops the test")
 	assert.False(t, returned, "the test goes no further than the failed start")
 	assert.ErrorIs(t, tb.failure(), refused, "the failure carries why the start failed")
@@ -53,8 +54,15 @@ func TestRunReportsAContainerThatCouldNotBeRemoved(t *testing.T) {
 		return refused
 	}
 	tb := &testStandIn{TB: t}
-	inGoroutine(func() { mongod.RunWithOptions(tb, mongod.DefaultOptions().WithDocker(m)) })
-	require.NoError(t, tb.failure(), "the start itself succeeds")
+	var c *mongod.Container
+	inGoroutine(func() { c = mongod.RunWithOptions(tb, mongod.DefaultOptions().WithDocker(m)) })
+	require.False(t, tb.Failed(), "the start itself succeeds")
+	// Let the removal through in the end, or the reaper would still hold
+	// the container when a later test reaps.
+	t.Cleanup(func() {
+		m.ContainerRemoveFunc = nil
+		assert.NoError(t, c.Stop(context.Background()), "a second Stop removes the container")
+	})
 
 	tb.end()
 

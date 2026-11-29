@@ -170,7 +170,8 @@ func escapeUserinfo(s string) string {
 // and can be called again.
 //
 // A context that has already ended still removes the container. In a test,
-// [Run] calls Stop when the test ends, and fails the test if it cannot.
+// [Run] calls Stop when the test ends, and fails the test if the container
+// cannot be removed.
 func (c *Container) Stop(ctx context.Context) error {
 	if c == nil {
 		return nil

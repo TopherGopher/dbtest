@@ -70,16 +70,16 @@ func TestIntegrationAttachConnectsWithoutStartingAnything(t *testing.T) {
 }
 
 // leaks are the usual ways a test keeps a connection past its end.
-var leaks = map[string]func(t *testing.T, inst *pgtest.Instance){
-	"pgx rows never closed": func(t *testing.T, inst *pgtest.Instance) {
+var leaks = map[string]func(t testing.TB, inst *pgtest.Instance){
+	"pgx rows never closed": func(t testing.TB, inst *pgtest.Instance) {
 		_, err := inst.Pool.Query(context.Background(), "SELECT 1")
 		require.NoError(t, err, "the query runs")
 	},
-	"database/sql rows never closed": func(t *testing.T, inst *pgtest.Instance) {
+	"database/sql rows never closed": func(t testing.TB, inst *pgtest.Instance) {
 		_, err := inst.DB.QueryContext(context.Background(), "SELECT 1")
 		require.NoError(t, err, "the query runs")
 	},
-	"a transaction never ended": func(t *testing.T, inst *pgtest.Instance) {
+	"a transaction never ended": func(t testing.TB, inst *pgtest.Instance) {
 		_, err := inst.Pool.Begin(context.Background())
 		require.NoError(t, err, "the transaction begins")
 	},

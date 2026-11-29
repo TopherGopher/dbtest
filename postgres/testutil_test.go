@@ -247,19 +247,26 @@ func (l *levelLogger) at(level string) []logLine {
 // testStandIn stands in for a test, so a test can see what a helper reports
 // without failing itself. It keeps the cleanups the helper registers until
 // end runs them. Fatal ends the goroutine, as it does a test's, so call the
-// helper through inGoroutine.
+// helper through inGoroutine. Skip is left to the real test: a helper that
+// skips shows there.
 type testStandIn struct {
 	testing.TB
 	cleanups []func()
 	failures []error
+	failed   bool
 	stopped  bool
 }
 
 func (s *testStandIn) Cleanup(f func()) { s.cleanups = append(s.cleanups, f) }
 
+func (s *testStandIn) Fail() { s.failed = true }
+
+func (s *testStandIn) Failed() bool { return s.failed }
+
 func (s *testStandIn) Error(args ...any) { s.fail(args) }
 
 func (s *testStandIn) Errorf(format string, args ...any) {
+	s.Fail()
 	s.failures = append(s.failures, fmt.Errorf(format, args...))
 }
 
@@ -267,10 +274,12 @@ func (s *testStandIn) Fatal(args ...any) { s.fail(args); s.FailNow() }
 
 func (s *testStandIn) Fatalf(format string, args ...any) { s.Errorf(format, args...); s.FailNow() }
 
-func (s *testStandIn) FailNow() { s.stopped = true; runtime.Goexit() }
+func (s *testStandIn) FailNow() { s.Fail(); s.stopped = true; runtime.Goexit() }
 
-// fail keeps the errors among what the helper reported.
+// fail marks the test failed and keeps the errors among what the helper
+// reported.
 func (s *testStandIn) fail(args []any) {
+	s.Fail()
 	for _, arg := range args {
 		if err, ok := arg.(error); ok {
 			s.failures = append(s.failures, err)

@@ -25,14 +25,14 @@ the daemon picks, labels the container `mongotest=regression`, and waits up
 to a minute. When the tests run in a container on the same daemon, nothing
 is published: `mongod` joins the network of the tests' container instead.
 
-In a test, call `Run` instead. It fails the test if the start fails, and
-removes the container when the test ends:
+In a test, call `Run` rather than `Start`. It fails the test if MongoDB does
+not start, and removes the container when the test ends:
 
 ```go
 --8<-- "mongod/example_test.go:run"
 ```
 
-`RunWithOptions` takes the same options as `StartWithOptions`.
+`RunWithOptions` is `Run` with the options `StartWithOptions` takes.
 
 ## Options
 

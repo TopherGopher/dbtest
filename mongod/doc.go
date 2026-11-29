@@ -1,29 +1,28 @@
 // Package mongod starts and stops MongoDB containers for tests.
 //
+//	c := mongod.Run(t)
+//	client, err := mongo.Connect(options.Client().ApplyURI(c.URI()))
+//
+// That runs docker.io/library/mongo:8.0, the official image, waits up to a
+// minute for mongod, and removes the container when the test ends. If MongoDB
+// does not start, [Run] fails the test. The package imports no MongoDB
+// driver: hand [Container.URI] to whichever one you use, and with
+// [Options.WithTLS] also [Container.TLSConfig].
+//
+// Outside a test, call [Start] rather than Run, and stop the container
+// yourself:
+//
 //	c, err := mongod.Start(ctx)
 //	if err != nil {
 //		return err
 //	}
 //	defer c.Stop(context.Background())
 //
-//	client, err := mongo.Connect(options.Client().ApplyURI(c.URI()))
-//
-// That runs docker.io/library/mongo:8.0, the official image, and waits up to
-// a minute for mongod. The package imports no MongoDB driver: hand
-// [Container.URI] to whichever one you use, and with [Options.WithTLS] also
-// [Container.TLSConfig].
-//
-// In a test, call [Run] instead. It fails the test if the start fails, and
-// removes the container when the test ends:
-//
-//	c := mongod.Run(t)
-//
-// [RunWithOptions] takes the same options as [StartWithOptions].
-//
 // # Options
 //
-// [StartWithOptions] takes [Options], built by chaining With methods onto
-// [DefaultOptions]. Each returns a copy, so a shared base is never changed:
+// [RunWithOptions] and [StartWithOptions] take [Options], built by chaining
+// With methods onto [DefaultOptions]. Each returns a copy, so a shared base is
+// never changed:
 //
 //	base := mongod.DefaultOptions().WithImage("7.0")
 //	c, err := mongod.StartWithOptions(ctx, base.WithReplicaSet("rs0"))

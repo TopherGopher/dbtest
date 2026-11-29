@@ -27,14 +27,14 @@ If your tests themselves run in a container on the same Docker daemon, the
 server joins that container's network instead of taking a host port.
 `URI()` is correct either way.
 
-In a test, call `Run` instead. It fails the test if the start fails, and
-removes the container when the test ends:
+In a test, call `Run` rather than `Start`. It fails the test if PostgreSQL does
+not start, and removes the container when the test ends:
 
 ```go
 --8<-- "postgres/example_test.go:run"
 ```
 
-`RunWithOptions` takes the same options as `StartWithOptions`.
+`RunWithOptions` is `Run` with the options `StartWithOptions` takes.
 
 ## Connecting
 

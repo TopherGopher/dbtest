@@ -10,9 +10,10 @@ import (
 	"github.com/tophergopher/dbtest/dockerclient"
 )
 
-// BenchFactory returns a client for a benchmark, with the test image already
-// pulled where that is possible, so the measured loop is the call itself.
-type BenchFactory func(tb testing.TB) dockerclient.Client
+// BenchFactory is the factory Benchmarks takes. It is Factory, so one
+// function serves both suites. Benchmarks pulls the test image itself for the
+// calls that need it.
+type BenchFactory = Factory
 
 // Benchmarks measures every call in the interface, so implementations can be
 // compared on the same scale. Run it from each implementation:

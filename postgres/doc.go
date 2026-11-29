@@ -1,31 +1,31 @@
 // Package postgres starts and stops PostgreSQL containers for tests.
 //
+//	c := postgres.Run(t)
+//	db, err := sql.Open("pgx", c.URI()) // import _ "github.com/jackc/pgx/v5/stdlib"
+//
+// That runs docker.io/library/postgres:18, the official image, waits up to a
+// minute until the server answers a login with anything but "starting up",
+// and removes the container when the test ends. If PostgreSQL does not
+// start, [Run] fails the test. Each start gets a fresh, empty database, with
+// a superuser "postgres" whose password is generated for it. The package
+// imports no driver: hand [Container.URI] to whichever one you use. For a pgx
+// pool and a *sql.DB already connected, use
+// github.com/tophergopher/dbtest/pgtest instead.
+//
+// Outside a test, call [Start] rather than Run, and stop the container
+// yourself:
+//
 //	c, err := postgres.Start(ctx)
 //	if err != nil {
 //		return err
 //	}
 //	defer c.Stop(context.Background())
 //
-//	db, err := sql.Open("pgx", c.URI()) // import _ "github.com/jackc/pgx/v5/stdlib"
-//
-// That runs docker.io/library/postgres:18, the official image, and waits up
-// to a minute until the server answers a login with anything but "starting
-// up". Each start gets a fresh, empty database, with a superuser "postgres"
-// whose password is generated for it. The package imports no driver: hand
-// [Container.URI] to whichever one you use. For a pgx pool and a *sql.DB
-// already connected, use github.com/tophergopher/dbtest/pgtest instead.
-//
-// In a test, call [Run] instead. It fails the test if the start fails, and
-// removes the container when the test ends:
-//
-//	c := postgres.Run(t)
-//
-// [RunWithOptions] takes the same options as [StartWithOptions].
-//
 // # Options
 //
-// [StartWithOptions] takes [Options], built by chaining With methods onto
-// [DefaultOptions]. Each returns a copy, so a shared base is never changed:
+// [RunWithOptions] and [StartWithOptions] take [Options], built by chaining
+// With methods onto [DefaultOptions]. Each returns a copy, so a shared base is
+// never changed:
 //
 //	base := postgres.DefaultOptions().WithImage("17")
 //	c, err := postgres.StartWithOptions(ctx, base.WithLabel("team", "orders"))
