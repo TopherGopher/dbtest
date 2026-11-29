@@ -182,8 +182,9 @@ list in `.github/scripts/copy-images.sh` must match `pull.CopiedImages` in
 `internal/pull/mirror.go`, and a test checks that. Each copy keeps its Docker
 Hub path: `mongo:8.0`, whose full path is `library/mongo:8.0`, becomes
 `ghcr.io/tophergopher/dbtest/library/mongo:8.0`. Each copy has the same
-digest as its source. The workflow runs twice a day, and can be started by
-hand from the Actions page.
+digest as its source. The workflow runs twice a day, and whenever a push to
+`main` changes the workflow or the script. It can also be started by hand
+from the Actions page.
 
 - **After a run creates a new package,** make it public. GitHub may create
   packages as private, and a private package cannot be pulled without

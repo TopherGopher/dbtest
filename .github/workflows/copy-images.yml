@@ -9,6 +9,13 @@ on:
     # Twice a day, at minute 17, because GitHub often delays runs scheduled
     # on the hour.
     - cron: '17 5,17 * * *'
+  # A change to the image list or to how images are copied takes effect when
+  # it merges, rather than at the next scheduled run.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/copy-images.yml
+      - .github/scripts/copy-images.sh
   workflow_dispatch:
 
 # Jobs may only read the repository by default. Only the copy job may also
