@@ -262,7 +262,7 @@ func TestAListedImageMissingAtItsFirstRegistryComesFromTheNext(t *testing.T) {
 
 func TestAListedPullDoesNotJoinAnUnlistedPullOfItsFirstEntry(t *testing.T) {
 	m := bySource(t, nil)
-	release := make(chan struct{})
+	release, started := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	var calls atomic.Int32
 	m.ImagePullFunc = func(ctx context.Context, ref string) error {
@@ -270,14 +270,18 @@ func TestAListedPullDoesNotJoinAnUnlistedPullOfItsFirstEntry(t *testing.T) {
 			return nil
 		}
 		if calls.Add(1) == 1 {
+			close(started)
 			<-release // the unlisted pull of the first entry hangs
 			return nil
 		}
 		return notOnMirror
 	}
 	go func() { _, _ = Shared(context.Background(), m, secondImage, time.Minute) }()
-	require.Eventually(t, func() bool { return Waiters(t.Name(), secondImage) == 1 }, time.Second, time.Millisecond,
-		"the unlisted pull is under way")
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		require.Fail(t, "the unlisted pull never asked for the image")
+	}
 
 	ref, err := SharedList(context.Background(), m, []string{secondImage, hubImage}, time.Second)
 
