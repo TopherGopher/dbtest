@@ -66,6 +66,7 @@ func TestGeneratedNamesDiffer(t *testing.T) {
 
 func TestStartPullsAnImageTheDaemonDoesNotHave(t *testing.T) {
 	m, _ := readyMock(t)
+	missingImage(m)
 	creates := 0
 	m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
 		creates++
@@ -75,7 +76,7 @@ func TestStartPullsAnImageTheDaemonDoesNotHave(t *testing.T) {
 		return containerID, nil, nil
 	}
 
-	_, err := start(t, m, mongod.DefaultOptions())
+	_, err := start(t, m, mongod.DefaultOptions().WithPullInOrder())
 
 	require.NoError(t, err, "a missing image is pulled, not reported")
 	require.Len(t, m.CallsTo("ImagePull"), 1, "once")
@@ -88,6 +89,7 @@ func TestAPullIsAnnouncedWhereAFirstTimeUserSeesIt(t *testing.T) {
 	const image = "docker.io/library/mongo:8.0"
 	pulls := map[string]func(*dockermock.Mock, mongod.Options) error{
 		"by a start": func(m *dockermock.Mock, opts mongod.Options) error {
+			missingImage(m)
 			creates := 0
 			m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
 				creates++
@@ -151,6 +153,7 @@ func TestStartNamesTheStepThatFailed(t *testing.T) {
 		arrange func(*dockermock.Mock)
 	}{
 		{mongod.OpPullImage, func(m *dockermock.Mock) {
+			missingImage(m)
 			m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
 				return "", nil, dockerclient.ErrNotFound
 			}
@@ -521,6 +524,7 @@ func TestAReapDuringCreationWaitsForTheContainerAndRemovesIt(t *testing.T) {
 // once the reap has been and gone.
 func TestAReapDuringThePullCreatesNothing(t *testing.T) {
 	m, _ := readyMock(t)
+	missingImage(m)
 	m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
 		return "", nil, dockerclient.ErrNotFound
 	}

@@ -12,9 +12,8 @@ import (
 // on quay.io, where MongoDB publishes the same images as on Docker Hub.
 var mongoDBImages = pull.HubMirror("mongodb", "quay.io")
 
-// pullShared pulls image through the shared pulls, from its mirrors in turn
-// if its registry cannot serve it, and returns the reference it was pulled
-// as.
+// pullShared pulls image through the shared pulls, from every registry that
+// has it, and returns the reference it was pulled as.
 // inStart says the pull is part of Start rather than PullImage, which
 // decides what a timed-out pull advises.
 func pullShared(ctx context.Context, docker dockerclient.Client, image string, cfg config, inStart bool) (string, error) {
@@ -47,8 +46,8 @@ func announceMirror(logger dockerclient.Logger, image, pulled string) {
 	}
 }
 
-// sourcesFailedError is a pull that failed at the image's registry and at
-// every mirror, with what a caller of this package can do about it. It
+// sourcesFailedError is a pull that failed at every registry it asked, with
+// what a caller of this package can do about it. It
 // matches each failure, so it matches dockerclient.ErrRateLimited when a
 // rate limit was among them.
 type sourcesFailedError struct {

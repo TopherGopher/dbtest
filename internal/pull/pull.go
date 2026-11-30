@@ -52,7 +52,10 @@ func (r Request) key(host string) pullKey {
 	if len(r.List) > 0 {
 		return pullKey{host: host, image: r.List[0], list: strings.Join(r.List, ",")}
 	}
-	return pullKey{host: host, image: r.names()[0]}
+	if path, ok := r.hubPath(); ok {
+		return pullKey{host: host, image: "docker.io/" + path}
+	}
+	return pullKey{host: host, image: r.Image}
 }
 
 // names returns every name the image has, in the fixed order: the name
@@ -150,6 +153,9 @@ var pulls = struct {
 // the timeout returns a *TimeoutError. One that failed at more than one
 // registry returns a *SourcesError.
 func Shared(ctx context.Context, docker dockerclient.Client, r Request) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err // a caller that has given up starts nothing
+	}
 	key := r.key(docker.Host())
 	w := &waiter{logger: r.Logger}
 	if w.logger == nil {
@@ -308,12 +314,16 @@ func (p *sharedPull) fetch(ctx context.Context, docker dockerclient.Client) (str
 		}
 		left = still
 		d, more := waits.next()
-		if !more {
-			return "", withCause(errNoTimeLeft, p.failed())
+		if more {
+			p.info("Asking the registries again after a wait.", "image", p.image, "wait", d, "afterRound", round)
 		}
-		p.info("Asking the registries again after a wait.", "image", p.image, "wait", d, "afterRound", round)
+		// The last wait runs into the pull timeout, so the pull lasts as long
+		// as its timeout and a caller arriving meanwhile can still join it.
 		if err := p.pause(ctx, d); err != nil {
 			return "", withCause(err, p.failed())
+		}
+		if !more {
+			return "", withCause(errNoTimeLeft, p.failed())
 		}
 	}
 }
@@ -413,8 +423,9 @@ func stops(ctx context.Context, err error) bool {
 	return ctx.Err() != nil || errors.Is(err, dockerclient.ErrConnectionFailed)
 }
 
-// errNoTimeLeft ends a pull whose next round would start after its pull
-// timeout. The pull timed out all the same.
+// errNoTimeLeft ends a pull whose last wait, which runs into the pull
+// timeout, returned a moment before the deadline passed. The pull timed out
+// all the same.
 var errNoTimeLeft = fmt.Errorf("the next round would start after the pull timeout: %w", context.DeadlineExceeded)
 
 // Each wait between rounds is random, up to a ceiling that doubles from

@@ -35,7 +35,7 @@ func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
 			docker, ctx := liveDocker(t)
 			volume := testVolume(t)
 			logger := &levelLogger{}
-			opts := tc.opts.WithDocker(docker).WithNamedVolume(volume).WithLogger(logger)
+			opts := tc.opts.WithDocker(docker).WithLogger(pullLog).WithNamedVolume(volume).WithLogger(logger)
 
 			first, err := mongod.StartWithOptions(ctx, opts)
 			require.NoError(t, err, "the first container starts on a new volume")
@@ -61,7 +61,7 @@ func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
 // keeps serving its data.
 func TestIntegrationASecondContainerCannotUseAVolumeInUse(t *testing.T) {
 	docker, ctx := liveDocker(t)
-	opts := mongod.DefaultOptions().WithDocker(docker).WithNamedVolume(testVolume(t))
+	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithNamedVolume(testVolume(t))
 	first, err := mongod.StartWithOptions(ctx, opts)
 	require.NoError(t, err, "the first container starts")
 	t.Cleanup(func() { _ = first.Stop(context.Background()) })
@@ -81,7 +81,7 @@ func TestIntegrationASecondContainerCannotUseAVolumeInUse(t *testing.T) {
 // password fails, instead of the caller's first command.
 func TestIntegrationOtherCredentialsOnAKeptVolumeAreReported(t *testing.T) {
 	docker, ctx := liveDocker(t)
-	opts := mongod.DefaultOptions().WithDocker(docker).WithNamedVolume(testVolume(t))
+	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithNamedVolume(testVolume(t))
 	first, err := mongod.StartWithOptions(ctx, opts.WithAuth("admin", "first"))
 	require.NoError(t, err, "the first container starts and creates the root user")
 	require.NoError(t, first.Stop(ctx), "the first container is removed")

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -31,6 +33,12 @@ import (
 // once, and the first run may also be pulling the image.
 const integrationTimeout = 5 * time.Minute
 
+// pullLog shows each pull attempt in the test output, so a CI run that pulls
+// slowly or fails says which registries were asked and what they answered.
+// It writes to stderr rather than to a test's log, because a container keeps
+// its logger and can still write once its test has ended, when it is reaped.
+var pullLog = slog.New(slog.NewTextHandler(os.Stderr, nil))
+
 // liveDocker returns a client for the real daemon, or fails with guidance.
 func liveDocker(t testing.TB) (dockerclient.Client, context.Context) {
 	t.Helper()
@@ -46,7 +54,7 @@ func liveDocker(t testing.TB) (dockerclient.Client, context.Context) {
 // a caller would in TestMain.
 func requireImage(t testing.TB, ctx context.Context, docker dockerclient.Client, image mongod.MongoImage) {
 	t.Helper()
-	err := mongod.PullImage(ctx, mongod.DefaultOptions().WithDocker(docker).WithMongoImage(image))
+	err := mongod.PullImage(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(image))
 	require.NoError(t, err, "the image is on the daemon")
 }
 
@@ -119,7 +127,7 @@ func TestIntegrationMongodIsReallyServing(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value))
 	require.NoError(t, err, "the container starts")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -132,7 +140,7 @@ func TestIntegrationWithPortPublishesExactlyThere(t *testing.T) {
 	key, value := runLabel(t)
 	port := closedPort(t)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithPort(port).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithPort(port).WithLabel(key, value))
 	require.NoError(t, err, "starts on the pinned port %d", port)
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -148,7 +156,7 @@ func TestIntegrationAReplicaSetAcceptsWritesWhenStartReturns(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithReplicaSet("rs0").WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithReplicaSet("rs0").WithLabel(key, value))
 	require.NoError(t, err, "mongod integration: cannot start a replica set container")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -165,7 +173,7 @@ func TestIntegrationAReplicaSetIsInitiatedWithTheLegacyShell(t *testing.T) {
 	legacy := mongod.ImagePublicECR.WithVersion("4.4")
 	requireImage(t, ctx, docker, legacy)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithMongoImage(legacy).WithReplicaSet("rs0").WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(legacy).WithReplicaSet("rs0").WithLabel(key, value))
 	require.NoError(t, err, "a legacy-shell image gets a replica set")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -181,7 +189,7 @@ func TestIntegrationAMissingProgramIsAnExitCodeAndNotAnError(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value))
 	require.NoError(t, err, "mongod integration: cannot start a container to run a command in")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -194,7 +202,7 @@ func TestIntegrationAMissingProgramIsAnExitCodeAndNotAnError(t *testing.T) {
 func TestIntegrationAContainerNameInUseIsAConflict(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	name := "mongod-name-in-use-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	opts := mongod.DefaultOptions().WithDocker(docker).WithName(name)
+	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithName(name)
 	first, err := mongod.StartWithOptions(ctx, opts)
 	require.NoError(t, err, "the first container starts")
 	t.Cleanup(func() { _ = first.Stop(context.Background()) })
@@ -261,7 +269,7 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 			key, value := runLabel(t)
 			requireImage(t, ctx, docker, tc.image)
 
-			opts := mongod.DefaultOptions().WithDocker(docker).WithMongoImage(tc.image).WithLabel(key, value)
+			opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(tc.image).WithLabel(key, value)
 			if tc.replicaSet != "" {
 				opts = opts.WithReplicaSet(tc.replicaSet)
 			}
@@ -291,7 +299,7 @@ func TestIntegrationAtlasLocalAlreadyRunsAReplicaSet(t *testing.T) {
 	key, value := runLabel(t)
 	requireImage(t, ctx, docker, mongod.ImageAtlasLocal)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithMongoImage(mongod.ImageAtlasLocal).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithLabel(key, value))
 	require.NoError(t, err, "mongod integration: Atlas Local must start with no flags at all")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -316,7 +324,7 @@ func TestIntegrationAtlasLocalKeepsAnsweringOnceStartReturns(t *testing.T) {
 	key, value := runLabel(t)
 	requireImage(t, ctx, docker, mongod.ImageAtlasLocal)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithMongoImage(mongod.ImageAtlasLocal).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithLabel(key, value))
 	require.NoError(t, err, "Atlas Local starts")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(c.Host(), strconv.Itoa(c.Port())), 2*time.Second)
@@ -344,7 +352,7 @@ func TestIntegrationAtlasLocalWouldDieIfGivenMongodFlags(t *testing.T) {
 	requireImage(t, ctx, docker, mongod.ImageAtlasLocal)
 
 	// Start refuses this before the daemon is asked for anything.
-	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithMongoImage(mongod.ImageAtlasLocal).WithMongodArgs("--quiet"))
+	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithMongodArgs("--quiet"))
 	require.ErrorIs(t, err, mongod.ErrUnsupportedForImage, "the combination is refused rather than attempted")
 
 	// What it is protecting against: the same request made directly. The
@@ -427,7 +435,7 @@ func TestIntegrationWithAuthIsEnforced(t *testing.T) {
 			key, value := runLabel(t)
 			requireImage(t, ctx, docker, tc.image)
 
-			c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithMongoImage(tc.image).WithAuth("admin", "p@ss/word").WithLabel(key, value))
+			c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(tc.image).WithAuth("admin", "p@ss/word").WithLabel(key, value))
 			require.NoError(t, err, "mongod integration: %s must start with credentials", tc.image)
 			t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -461,7 +469,7 @@ func TestIntegrationAReplicaSetWithAuthAcceptsWritesWhenStartReturns(t *testing.
 			key, value := runLabel(t)
 			requireImage(t, ctx, docker, tc.image)
 
-			c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithMongoImage(tc.image).WithReplicaSet("rs0").WithAuth("admin", "s3cret").WithLabel(key, value))
+			c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(tc.image).WithReplicaSet("rs0").WithAuth("admin", "s3cret").WithLabel(key, value))
 			require.NoError(t, err, "%s starts as an authenticated member; check the key file's owner", tc.image)
 			t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -501,7 +509,7 @@ func TestIntegrationAWidePublishIsNeverLeftOpen(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithHostIP(machineAddress(t)).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithHostIP(machineAddress(t)).WithLabel(key, value))
 	require.NoError(t, err, "mongod integration: cannot start a container published beyond loopback")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 

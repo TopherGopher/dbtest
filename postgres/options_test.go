@@ -129,7 +129,7 @@ func TestPullImagePullsOnlyAMissingImage(t *testing.T) {
 	m.ImageInspectFunc = func(_ context.Context, ref string) (dockerclient.ImageInspect, error) {
 		return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
 	}
-	require.NoError(t, postgres.PullImage(t.Context(), postgres.DefaultOptions().WithDocker(m)), "a missing image is pulled")
+	require.NoError(t, postgres.PullImage(t.Context(), postgres.DefaultOptions().WithDocker(m).WithPullInOrder()), "a missing image is pulled")
 	require.Len(t, m.CallsTo("ImagePull"), 1, "once")
 	assert.Equal(t, "docker.io/library/postgres:18", m.CallsTo("ImagePull")[0].Args[0], "the image a start would run")
 }

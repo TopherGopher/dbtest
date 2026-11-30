@@ -37,11 +37,11 @@ func TestPullImagePullsAnImageTheDaemonLacks(t *testing.T) {
 	m := &dockermock.Mock{}
 	missingImage(m)
 
-	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("7.0"))
+	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("7.0").WithPullInOrder())
 
 	require.NoError(t, err, "a missing image is pulled")
 	inspections, pulls := m.CallsTo("ImageInspect"), m.CallsTo("ImagePull")
-	require.Len(t, inspections, 1, "the daemon is asked whether it has the image")
+	require.NotEmpty(t, inspections, "the daemon is asked whether it has the image")
 	require.Len(t, pulls, 1, "and the image is pulled once")
 	assert.Equal(t, "docker.io/library/mongo:7.0", pulls[0].Args[0], "it is the image a start with these options would run")
 	assert.Equal(t, pulls[0].Args[0], inspections[0].Args[0], "the image asked about")
@@ -76,6 +76,7 @@ func TestPullImageRefusesOptionsAStartWouldRefuse(t *testing.T) {
 // missingUntilPulled makes a mocked daemon refuse the first container it is
 // asked for, as it does when it lacks the image, so that a start pulls.
 func missingUntilPulled(m *dockermock.Mock) {
+	missingImage(m)
 	creates := 0
 	m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
 		creates++

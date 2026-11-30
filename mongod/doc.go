@@ -58,36 +58,30 @@
 //	mongod.DefaultOptions().WithMongoImage(mongod.ImagePublicECR).WithImage("7.0")
 //
 // A start pulls an image the daemon does not have. Calls to Start and
-// [PullImage] in one process that need the same image share one pull. A pull
-// tries Docker Hub, then a mirror, then, for a default image, its copy on
-// ghcr.io, as described below. It moves on from each registry except the last
-// after about a minute of retries, or at once on a rate limit. At the last, it
-// keeps retrying, through rate limits too, until the pull timeout. Each wait
-// is random and longer than the last.
+// [PullImage] in one process that need the same image share one pull. The
+// same image is on several registries: Docker Hub; a mirror, which is Amazon
+// ECR Public for a Docker official image such as mongo and quay.io for an
+// image under mongodb/; and a copy under ghcr.io/tophergopher/dbtest of every
+// image this project tests with. A pull asks each of them once, in a random
+// order, then again in a new order, until one provides the image or the pull
+// timeout ends. Each wait between rounds is random, and longer than the last.
+// [Options.WithPullInOrder] asks them in a fixed order instead: the registry
+// the image names, then Docker Hub, its mirror and ghcr.io. A pull stops
+// early only when the daemon cannot be reached or no registry has the image.
 //
-// When Docker Hub's rate limit refuses a pull, or Docker Hub is still down
-// after those retries, the pull tries a mirror that serves the same image:
-// Amazon ECR Public for a Docker official image such as mongo, and
-// quay.io/mongodb for an image under mongodb/, such as
-// mongodb/mongodb-community-server. Each default image, at its default tag,
-// also has a copy under ghcr.io/tophergopher/dbtest, which a pull tries last.
-// Other images have no mirror or copy, and an image named on another
-// registry is pulled from there alone. A pull stops at
-// Docker Hub, without trying the mirror, when the image is missing or private
-// there. The mirrors and copies cannot be turned off. To keep pulls off
-// ghcr.io, pin the image by digest or name an image on your own registry.
+// An image named on any other registry is pulled from there alone. So is
+// each entry of MONGOTEST_IMAGES, in its order, with nothing added: either
+// keeps pulls to registries of your choosing.
 //
-// An image pulled from a mirror keeps the mirror's name, such as
+// An image keeps the name of the registry that provided it, such as
 // public.ecr.aws/docker/library/mongo:8.0. The container runs under that
-// name, and [Container.Image] returns it. The mirrors serve the same image
-// as Docker Hub, so the tag is enough.
+// name, and [Container.Image] returns it. Every registry serves the same
+// image, with the same digest, so the tag is enough.
 //
-// After a rate limit refuses a pull from Docker Hub or a mirror, that
-// registry is skipped for five minutes; a pull with nowhere else to go fails
-// at once until then. If Docker Hub and the mirror both fail, the error says
-// why each one failed. It matches
-// [github.com/tophergopher/dbtest/dockerclient.ErrRateLimited] if either was
-// a rate limit.
+// If no registry provides the image, the error says why each one failed. It
+// matches [github.com/tophergopher/dbtest/dockerclient.ErrRateLimited] if any
+// of them was a rate limit. [Options.WithLogger] gets a record of every
+// attempt.
 //
 // Call PullImage in TestMain, so the download happens before any test
 // starts. A pull may take up to nine minutes, and does not count against the

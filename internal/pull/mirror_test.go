@@ -92,16 +92,21 @@ func TestAMirrorsNameMapsBackToDockerHub(t *testing.T) {
 	assert.False(t, ok, "a name outside the namespace the mirror serves is not its own")
 }
 
-func TestTheCopyJobCopiesExactlyTheImagesPullsFallBackTo(t *testing.T) {
-	script, err := os.ReadFile("../../.github/scripts/copy-images.sh")
-	require.NoError(t, err, "the copy job's script is in the repository")
-	_, rest, found := strings.Cut(string(script), "\nimages=\"")
-	require.True(t, found, "the script lists its images")
-	list, _, _ := strings.Cut(rest, "\"")
-
-	assert.ElementsMatch(t, CopiedImages, strings.Fields(list), "a pull falls back only to a copy the job makes, and the job copies only what pulls use")
+func TestTheCopyJobCopiesExactlyTheImagesPullsLookForOnGHCR(t *testing.T) {
 	workflow, err := os.ReadFile("../../.github/workflows/copy-images.yml")
 	require.NoError(t, err, "the copy job's workflow is in the repository")
+	_, rest, found := strings.Cut(string(workflow), "\n        image:\n")
+	require.True(t, found, "the workflow lists its images in a matrix")
+	var listed []string
+	for _, line := range strings.Split(rest, "\n") {
+		image, ok := strings.CutPrefix(strings.TrimSpace(line), "- ")
+		if !ok {
+			break
+		}
+		listed = append(listed, image)
+	}
+
+	assert.ElementsMatch(t, CopiedImages, listed, "the job copies every image pulls look for on ghcr.io, and nothing else")
 	assert.Contains(t, string(workflow), "copy-images.sh "+CopiesRegistry, "the job copies to the registry pulls look in")
 }
 

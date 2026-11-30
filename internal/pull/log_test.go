@@ -3,6 +3,7 @@ package pull
 import (
 	"context"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,6 +38,9 @@ func TestEveryAttemptIsLoggedWithItsRegistryAndRound(t *testing.T) {
 func TestACallerThatJoinsAPullIsToldItIsWaitingOnIt(t *testing.T) {
 	m := bySource(t, nil)
 	release, started := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	let := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(let)
 	var calls atomic.Int32
 	m.ImagePullFunc = func(context.Context, string) error {
 		if calls.Add(1) == 1 {
@@ -61,7 +65,7 @@ func TestACallerThatJoinsAPullIsToldItIsWaitingOnIt(t *testing.T) {
 		done <- err
 	}()
 	require.Eventually(t, func() bool { return Waiters(m.Host(), hubImage) == 2 }, time.Second, time.Millisecond, "the second caller joins")
-	close(release)
+	let()
 	require.NoError(t, <-done, "the pull serves the first caller")
 	require.NoError(t, <-done, "and the second")
 

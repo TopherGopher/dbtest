@@ -31,15 +31,33 @@ concurrency:
 
 jobs:
   copy:
-    name: Copy images to ghcr.io
+    name: Copy ${{ matrix.image }} to ghcr.io
     # A run started by hand from another branch would publish that branch's
-    # unreviewed image list to the tags every fallback pull gets.
+    # unreviewed image list to the tags every pull asks for.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Each source gets up to fifteen minutes of retries to read an image and
-    # fifteen more to copy it. If every source refuses, a run over several
-    # images takes hours.
+    # fifteen more to copy it. One job per image keeps each within this limit.
     timeout-minutes: 300
+    strategy:
+      # An image that every source refuses does not stop the others.
+      fail-fast: false
+      matrix:
+        # The Docker Hub path of each image to copy: every image mongod and
+        # postgres pull by default, and every image this repository's tests
+        # pull. It must match pull.CopiedImages in internal/pull/mirror.go,
+        # which a test checks.
+        image:
+          - library/mongo:8.0
+          - library/mongo:8
+          - library/mongo:7.0
+          - library/mongo:6.0
+          - library/mongo:4.4
+          - mongodb/mongodb-community-server:8.0-ubi9
+          - mongodb/mongodb-atlas-local:8.0
+          - mongodb/mongodb-enterprise-server:8.0-ubi9
+          - library/postgres:18
+          - library/postgres:17
     # Pushing to ghcr.io needs packages: write.
     permissions:
       contents: read
@@ -54,9 +72,10 @@ jobs:
 
     # The token reaches docker login on its standard input, never on the
     # command line. Only this step has it.
-    - name: Copy each image, and check its digest
+    - name: Copy the image, and check its digest
       env:
         TOKEN: ${{ github.token }}
+        IMAGE: ${{ matrix.image }}
       run: |
         printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-        .github/scripts/copy-images.sh ghcr.io/tophergopher/dbtest
+        .github/scripts/copy-images.sh ghcr.io/tophergopher/dbtest "$IMAGE"

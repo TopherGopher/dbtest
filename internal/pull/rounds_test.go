@@ -3,6 +3,7 @@ package pull
 import (
 	"context"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -98,8 +99,10 @@ func TestThePullStopsAtItsTimeout(t *testing.T) {
 	require.ErrorAs(t, err, &timedOut, "the pull timeout ended it")
 	assert.ErrorIs(t, err, dockerclient.ErrRateLimited, "and it says why the registries refused")
 	assert.ErrorIs(t, err, registryDown, "each of them")
-	assert.LessOrEqual(t, total(*waits), 9*time.Minute, "the rounds stop within the pull timeout")
-	assert.Greater(t, total(*waits), 5*time.Minute, "but keep going until near it")
+	require.NotEmpty(t, *waits, "there were waits between rounds")
+	beforeLast := (*waits)[:len(*waits)-1]
+	assert.LessOrEqual(t, total(beforeLast), 9*time.Minute, "every round starts within the pull timeout")
+	assert.Greater(t, total(*waits), 9*time.Minute, "and the last wait runs into it")
 	refs := pulledRefs(m)
 	rounds := countRef(refs, hubImage)
 	assert.Greater(t, rounds, 4, "round after round")
@@ -172,6 +175,9 @@ func TestAnImageOnAnUnknownRegistryIsPulledFromThereAlone(t *testing.T) {
 func TestTheSameImageNamedOnTwoRegistriesSharesOnePull(t *testing.T) {
 	m := bySource(t, nil)
 	release, started := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	let := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(let)
 	var calls atomic.Int32
 	m.ImagePullFunc = func(context.Context, string) error {
 		if calls.Add(1) == 1 {
@@ -194,7 +200,7 @@ func TestTheSameImageNamedOnTwoRegistriesSharesOnePull(t *testing.T) {
 	}()
 	require.Eventually(t, func() bool { return Waiters(m.Host(), hubImage) == 2 }, time.Second, time.Millisecond,
 		"the caller naming ECR joins the pull of Docker Hub's name for the same image")
-	close(release)
+	let()
 
 	assert.NoError(t, <-done, "the pull serves one caller")
 	assert.NoError(t, <-done, "and the other")
