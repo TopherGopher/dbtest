@@ -60,8 +60,8 @@ func (e *sourcesFailedError) Error() string {
 	if e.listed {
 		return e.err.Error() + ". Correct " + EnvImages + ", or pull one of its entries with a Docker CLI that is logged in"
 	}
-	return e.err.Error() + ". Pull it with a Docker CLI that is logged in to Docker Hub (docker login, then docker pull " +
-		e.image + "), or set " + EnvImage + " to an image on a registry this host can reach"
+	return e.err.Error() + ". Check the image's name and tag. If they are right, pull it with a Docker CLI that is logged in " +
+		"(docker login, then docker pull " + e.image + "), or set " + EnvImage + " to an image on a registry this host can reach"
 }
 
 func (e *sourcesFailedError) Unwrap() error { return e.err }

@@ -164,7 +164,7 @@ func Shared(ctx context.Context, docker dockerclient.Client, r Request) (string,
 	p, started := join(ctx, key, r, w)
 	defer leave(key, p, w)
 	if started {
-		w.logger.Info("Pulling the image. Others that need it meanwhile wait for this pull.",
+		w.logger.Info("Pulling the image. Other callers that need it wait for this pull.",
 			"image", p.image, "registries", p.sources, "inOrder", p.inOrder)
 		go p.run(docker, key)
 	} else {

@@ -42,7 +42,7 @@
 // The known images, and what a start runs for each when no version is named:
 //
 //	ImageDockerHub    docker.io/library/mongo:8.0                            the default
-//	ImagePublicECR    public.ecr.aws/docker/library/mongo:8.0                no Docker Hub rate limit
+//	ImagePublicECR    public.ecr.aws/docker/library/mongo:8.0                ECR Public's copy of the default
 //	ImageCommunity    docker.io/mongodb/mongodb-community-server:8.0-ubi9    no bare version tags
 //	ImageEnterprise   docker.io/mongodb/mongodb-enterprise-server:8.0-ubi9   needs a licence
 //	ImageAtlasLocal   docker.io/mongodb/mongodb-atlas-local:8.0              Atlas Search; own replica set
@@ -61,17 +61,19 @@
 // [PullImage] in one process that need the same image share one pull. The
 // same image is on several registries: Docker Hub; a mirror, which is Amazon
 // ECR Public for a Docker official image such as mongo and quay.io for an
-// image under mongodb/; and a copy under ghcr.io/tophergopher/dbtest of every
-// image this project tests with. A pull asks each of them once, in a random
-// order, then again in a new order, until one provides the image or the pull
-// timeout ends. Each wait between rounds is random, and longer than the last.
+// image under mongodb/; and a copy under ghcr.io/tophergopher/dbtest of
+// every image the packages pull by default or this project's tests use. A
+// pull asks each of them once, in a random order, then again in a new order,
+// until one provides the image or the pull timeout ends. Each wait between
+// rounds is random, under a limit that starts at two seconds and doubles
+// each round, up to two minutes.
 // [Options.WithPullInOrder] asks them in a fixed order instead: the registry
 // the image names, then Docker Hub, its mirror and ghcr.io. A pull stops
 // early only when the daemon cannot be reached or no registry has the image.
 //
 // An image named on any other registry is pulled from there alone. So is
-// each entry of MONGOTEST_IMAGES, in its order, with nothing added: either
-// keeps pulls to registries of your choosing.
+// each entry of MONGOTEST_IMAGES, in its order, with nothing added. Use
+// either to keep pulls to registries of your choosing.
 //
 // An image keeps the name of the registry that provided it, such as
 // public.ecr.aws/docker/library/mongo:8.0. The container runs under that

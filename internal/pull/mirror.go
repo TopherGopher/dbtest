@@ -17,9 +17,9 @@ type Mirror struct {
 	Prefix string
 	// Namespace is the Docker Hub namespace it serves, such as "library".
 	Namespace string
-	// Repositories, when set, are the only repositories it serves, such as
-	// "library/mongo", and Namespace is not used.
-	Repositories []string
+	// Paths, when set, are the only images it serves, by Docker Hub path and
+	// tag, such as "library/mongo:8.0", and Namespace is not used.
+	Paths []string
 }
 
 // OfficialImages finds Docker Hub's official images, such as mongo, on
@@ -29,7 +29,7 @@ var OfficialImages = HubMirror("library", "public.ecr.aws/docker")
 // CopiedImages are the Docker Hub paths of the images that the Copy images
 // workflow copies to this project's packages on ghcr.io: every image the
 // packages pull by default, and every image this repository's tests pull.
-// The list in .github/scripts/copy-images.sh must match it, and a test
+// The matrix in .github/workflows/copy-images.yml must match it, and a test
 // checks that.
 var CopiedImages = []string{
 	"library/mongo:8.0",
@@ -48,9 +48,10 @@ var CopiedImages = []string{
 // workflow must name the same place, and a test checks that.
 const CopiesRegistry = "ghcr.io/tophergopher/dbtest"
 
-// Copies is ghcr.io, for every tag of a repository the Copy images workflow
-// serves. A tag it has not copied is simply not found there.
-var Copies = Mirror{Prefix: CopiesRegistry, Repositories: repositories(CopiedImages)}
+// Copies is ghcr.io, for exactly the images the Copy images workflow copies.
+// Any other tag there could only have been put there by someone else, so it
+// is never asked for.
+var Copies = Mirror{Prefix: CopiesRegistry, Paths: CopiedImages}
 
 // HubMirror returns a Mirror for one Docker Hub namespace, which the mirror
 // serves under prefix: HubMirror("mongodb", "quay.io") finds
@@ -70,44 +71,28 @@ func (m Mirror) Name(ref string) (string, bool) {
 	return m.Prefix + "/" + path, true
 }
 
-// path returns the Docker Hub path of one of the mirror's names.
+// path returns the Docker Hub path of one of the mirror's names, with the
+// tag it implies, so "public.ecr.aws/docker/library/mongo" is
+// "library/mongo:latest".
 func (m Mirror) path(ref string) (string, bool) {
-	rest, ok := strings.CutPrefix(ref, m.Prefix+"/")
-	if !ok || !m.serves(rest) {
+	parsed, err := dockerclient.ParseImageRef(ref)
+	if err != nil {
 		return "", false
 	}
-	if _, err := dockerclient.ParseImageRef(ref); err != nil {
+	rest, ok := strings.CutPrefix(parsed.Name, m.Prefix+"/")
+	if !ok {
 		return "", false
 	}
-	return rest, true
+	path := rest + versionSuffix(parsed)
+	return path, m.serves(path)
 }
 
 // serves reports whether the mirror has the image at path on Docker Hub.
 func (m Mirror) serves(path string) bool {
-	if len(m.Repositories) > 0 {
-		return slices.Contains(m.Repositories, repository(path))
+	if len(m.Paths) > 0 {
+		return slices.Contains(m.Paths, path)
 	}
 	return strings.HasPrefix(path, m.Namespace+"/")
-}
-
-// repositories returns the repository of each path, once each.
-func repositories(paths []string) []string {
-	var repos []string
-	for _, path := range paths {
-		if repo := repository(path); !slices.Contains(repos, repo) {
-			repos = append(repos, repo)
-		}
-	}
-	return repos
-}
-
-// repository returns a path without its tag or digest.
-func repository(path string) string {
-	name, _, _ := strings.Cut(path, "@")
-	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
-		name = name[:i]
-	}
-	return name
 }
 
 // dockerHubNames are the registry names that mean Docker Hub.

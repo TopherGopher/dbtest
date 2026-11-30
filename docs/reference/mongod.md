@@ -161,16 +161,20 @@ image is on several registries:
 | An image under `mongodb/`, such as `mongodb/mongodb-community-server` | Docker Hub, `quay.io/mongodb`, and ghcr.io |
 
 The copies on ghcr.io, under `ghcr.io/tophergopher/dbtest`, are of every image
-this project tests with. A pull asks each registry once, in a random order,
-then again in a new order, until one provides the image or the pull timeout
-ends. Each wait between rounds is random, and longer than the last.
+the packages pull by default or this project's tests use: `mongo` at `8.0`,
+`8`, `7.0`, `6.0` and `4.4`, the `8.0-ubi9` community and enterprise servers,
+and Atlas Local `8.0`. ghcr.io is asked only for those. A pull asks each
+registry once, in a random order, then again in a new order, until one
+provides the image or the pull timeout ends. Each wait between rounds is
+random, under a limit that starts at two seconds and doubles each round, up to
+two minutes.
 `WithPullInOrder` asks them in a fixed order instead: the registry the image
 names, then Docker Hub, its mirror and ghcr.io. A pull stops early only when
 the daemon cannot be reached or no registry has the image.
 
 An image you name on any other registry, such as your own, is pulled from
 there alone. So is each entry of `MONGOTEST_IMAGES`, in its order, with
-nothing added. Either keeps pulls to registries you choose.
+nothing added. Use either to keep pulls to registries you choose.
 
 An image keeps the name of the registry that provided it, such as
 `public.ecr.aws/docker/library/mongo:8.0`. The container runs under that name,

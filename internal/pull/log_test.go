@@ -57,7 +57,7 @@ func TestACallerThatJoinsAPullIsToldItIsWaitingOnIt(t *testing.T) {
 		_, err := Shared(context.Background(), m, request)
 		done <- err
 	}()
-	<-started
+	within(t, started)
 	go func() {
 		request := official(time.Minute)
 		request.Logger = second
@@ -66,8 +66,8 @@ func TestACallerThatJoinsAPullIsToldItIsWaitingOnIt(t *testing.T) {
 	}()
 	require.Eventually(t, func() bool { return Waiters(m.Host(), hubImage) == 2 }, time.Second, time.Millisecond, "the second caller joins")
 	let()
-	require.NoError(t, <-done, "the pull serves the first caller")
-	require.NoError(t, <-done, "and the second")
+	require.NoError(t, within(t, done), "the pull serves the first caller")
+	require.NoError(t, within(t, done), "and the second")
 
 	assert.NotEmpty(t, first.with("registries", nil), "the caller that started the pull is told it is pulling")
 	assert.Empty(t, first.with("waiting", nil), "and not that it is waiting on someone else")
@@ -76,15 +76,7 @@ func TestACallerThatJoinsAPullIsToldItIsWaitingOnIt(t *testing.T) {
 }
 
 func TestNoRecordReachesTheLoggerOfACallerThatHasLeft(t *testing.T) {
-	m := bySource(t, nil)
-	asked := make(chan struct{}, 64)
-	m.ImagePullFunc = func(context.Context, string) error {
-		select {
-		case asked <- struct{}{}:
-		default:
-		}
-		return rateLimited
-	}
+	m := bySource(t, map[string]error{"docker.io/": rateLimited, "public.ecr.aws/": rateLimited, "mirror.example/": rateLimited})
 	SetWait(t, func(ctx context.Context, d time.Duration) error {
 		select {
 		case <-time.After(time.Millisecond):
@@ -95,7 +87,6 @@ func TestNoRecordReachesTheLoggerOfACallerThatHasLeft(t *testing.T) {
 	})
 	leaver, stayer := &recordingLogger{t: t}, &recordingLogger{t: t}
 	stayed := make(chan struct{})
-	ctx, cancel := context.WithCancel(context.Background())
 	stayCtx, stop := context.WithCancel(context.Background())
 	t.Cleanup(func() { stop(); <-stayed })
 	go func() {
@@ -104,23 +95,23 @@ func TestNoRecordReachesTheLoggerOfACallerThatHasLeft(t *testing.T) {
 		_, _ = Shared(stayCtx, m, request)
 		close(stayed)
 	}()
-	<-asked
+	require.Eventually(t, func() bool { return len(stayer.attempts()) > 0 }, 5*time.Second, time.Millisecond, "the pull starts")
+	ctx, cancel := context.WithCancel(context.Background())
 	left := make(chan struct{})
 	go func() {
 		request := official(time.Minute)
 		request.Logger = leaver
 		_, _ = Shared(ctx, m, request)
-		leaver.close() // its test would end here
+		leaver.close() // its test would end here: any later record fails this test
 		close(left)
 	}()
-	require.Eventually(t, func() bool { return Waiters(m.Host(), hubImage) == 2 }, time.Second, time.Millisecond, "the second caller joins")
+	require.Eventually(t, func() bool { return Waiters(m.Host(), hubImage) == 2 }, 5*time.Second, time.Millisecond, "the second caller joins")
 
 	cancel()
-	<-left
-	for range 6 {
-		<-asked // the pull goes on for the caller that stayed
-	}
+	within(t, left)
+	after := len(stayer.attempts())
 
-	assert.NotEmpty(t, stayer.attempts(), "the caller that stayed is told of the attempts")
-	assert.NotEmpty(t, leaver.with("waiting", true), "the caller that left was told it joined, and nothing after it left")
+	require.Eventually(t, func() bool { return len(stayer.attempts()) > after+3 }, 5*time.Second, time.Millisecond,
+		"the pull goes on for the caller that stayed, and the caller that left is told none of it")
+	assert.NotEmpty(t, leaver.with("waiting", true), "the caller that left was told it joined")
 }

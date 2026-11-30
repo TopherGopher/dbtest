@@ -54,7 +54,7 @@ func TestAnImageOffDockerHubOrOutsideTheNamespaceHasNoMirror(t *testing.T) {
 	}
 }
 
-func TestEveryTagOfACopiedRepositoryIsLookedForOnGHCR(t *testing.T) {
+func TestOnlyTheCopiedImagesAreLookedForOnGHCR(t *testing.T) {
 	cases := []struct{ ref, want string }{
 		{"mongo:8.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"},
 		{"mongo:4.4", "ghcr.io/tophergopher/dbtest/library/mongo:4.4"},
@@ -63,12 +63,15 @@ func TestEveryTagOfACopiedRepositoryIsLookedForOnGHCR(t *testing.T) {
 	}
 	for _, tc := range cases {
 		got, ok := Copies.Name(tc.ref)
-		assert.True(t, ok, "%s is in a repository the copy job serves", tc.ref)
+		assert.True(t, ok, "%s is copied", tc.ref)
 		assert.Equal(t, tc.want, got, "so ghcr.io is asked for it, at the same path and tag")
 	}
-	for _, ref := range []string{"bitnami/mongodb:8.0", "library/redis:7", "Not A Reference"} {
+	// A tag the copy job does not make could only be on ghcr.io if someone
+	// else put it there, so ghcr.io is never asked for it.
+	for _, ref := range []string{"mongo", "mongo:latest", "postgres:16", "mongo:8.0@sha256:" + strings.Repeat("d", 64),
+		"bitnami/mongodb:8.0", "Not A Reference"} {
 		_, ok := Copies.Name(ref)
-		assert.False(t, ok, "%s is in no repository the copy job serves, so ghcr.io is not asked", ref)
+		assert.False(t, ok, "%s is not copied, so ghcr.io is not asked for it", ref)
 	}
 }
 
@@ -90,6 +93,9 @@ func TestAMirrorsNameMapsBackToDockerHub(t *testing.T) {
 	}
 	_, ok := OfficialImages.path("public.ecr.aws/docker/bitnami/mongodb:8.0")
 	assert.False(t, ok, "a name outside the namespace the mirror serves is not its own")
+	path, ok := OfficialImages.path("public.ecr.aws/docker/library/mongo")
+	require.True(t, ok, "a name with no tag is the mirror's too")
+	assert.Equal(t, "library/mongo:latest", path, "and means the latest tag, as Docker Hub's name for it does")
 }
 
 func TestTheCopyJobCopiesExactlyTheImagesPullsLookForOnGHCR(t *testing.T) {

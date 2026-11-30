@@ -102,7 +102,6 @@ func TestThePullStopsAtItsTimeout(t *testing.T) {
 	require.NotEmpty(t, *waits, "there were waits between rounds")
 	beforeLast := (*waits)[:len(*waits)-1]
 	assert.LessOrEqual(t, total(beforeLast), 9*time.Minute, "every round starts within the pull timeout")
-	assert.Greater(t, total(*waits), 9*time.Minute, "and the last wait runs into it")
 	refs := pulledRefs(m)
 	rounds := countRef(refs, hubImage)
 	assert.Greater(t, rounds, 4, "round after round")
@@ -191,7 +190,7 @@ func TestTheSameImageNamedOnTwoRegistriesSharesOnePull(t *testing.T) {
 		_, err := Shared(context.Background(), m, official(time.Minute))
 		done <- err
 	}()
-	<-started
+	within(t, started)
 	go func() {
 		request := official(time.Minute)
 		request.Image = mirrorImage
@@ -202,8 +201,8 @@ func TestTheSameImageNamedOnTwoRegistriesSharesOnePull(t *testing.T) {
 		"the caller naming ECR joins the pull of Docker Hub's name for the same image")
 	let()
 
-	assert.NoError(t, <-done, "the pull serves one caller")
-	assert.NoError(t, <-done, "and the other")
+	assert.NoError(t, within(t, done), "the pull serves one caller")
+	assert.NoError(t, within(t, done), "and the other")
 	assert.Equal(t, int32(1), calls.Load(), "with one request between them")
 }
 
@@ -288,21 +287,25 @@ func TestWhenEveryRegistryFailsEachFailureIsReported(t *testing.T) {
 
 func TestACallerThatLeavesIsToldWhyThePullHasNotSucceeded(t *testing.T) {
 	m := bySource(t, map[string]error{"docker.io/": rateLimited})
-	release := make(chan struct{})
+	release, reached := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	m.ImagePullFunc = func(ctx context.Context, ref string) error {
 		if strings.HasPrefix(ref, "docker.io/") {
 			return rateLimited
 		}
+		close(reached)
 		<-release // ECR never answers while the caller waits
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-reached
+		cancel()
+	}()
 
 	_, err := Shared(ctx, m, official(time.Minute))
 
-	assert.ErrorIs(t, err, context.DeadlineExceeded, "the caller's own time ran out")
+	assert.ErrorIs(t, err, context.Canceled, "the caller gave up")
 	assert.ErrorIs(t, err, dockerclient.ErrRateLimited, "and it learns Docker Hub refused")
 }
 
@@ -322,4 +325,37 @@ func TestACallerIsFreedWhenTheDockerClientIgnoresTheTimeout(t *testing.T) {
 
 	var timedOut *TimeoutError
 	assert.ErrorAs(t, err, &timedOut, "the caller returns at the pull timeout, not when the client does")
+}
+
+func TestAListedPullUsesAnyEntryTheDaemonHasWithoutAskingARegistry(t *testing.T) {
+	m := bySource(t, nil)
+	m.ImageInspectFunc = func(_ context.Context, ref string) (dockerclient.ImageInspect, error) {
+		if ref == hubImage {
+			return dockerclient.ImageInspect{}, nil // an earlier run pulled the second entry
+		}
+		return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
+	}
+
+	ref, err := Shared(context.Background(), m, Request{List: []string{copyImage, hubImage}, Timeout: time.Minute})
+
+	require.NoError(t, err, "the image is on the daemon")
+	assert.Equal(t, hubImage, ref, "under the second entry's name")
+	assert.Empty(t, pulledRefs(m), "so no registry is asked, not even the first entry's")
+}
+
+func TestAPullWhoseTimeEndsPartWayThroughARoundAsksNoLaterRegistry(t *testing.T) {
+	m := bySource(t, nil)
+	m.ImagePullFunc = func(ctx context.Context, ref string) error {
+		if strings.HasPrefix(ref, "docker.io/") {
+			return rateLimited
+		}
+		<-ctx.Done() // ECR never answers
+		return ctx.Err()
+	}
+
+	_, err := Shared(context.Background(), m, official(50*time.Millisecond))
+
+	var timedOut *TimeoutError
+	require.ErrorAs(t, err, &timedOut, "the pull timeout ended it")
+	assert.Equal(t, []string{hubImage, mirrorImage}, pulledRefs(m), "the second mirror is not asked once the time is up")
 }

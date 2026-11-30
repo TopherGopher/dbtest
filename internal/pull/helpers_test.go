@@ -77,6 +77,20 @@ func failingFor(times int, err error) func() error {
 	}
 }
 
+// within returns the next value from ch, failing the test rather than
+// hanging if none comes.
+func within[T any](t testing.TB, ch <-chan T) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing arrived within five seconds")
+		var zero T
+		return zero
+	}
+}
+
 // pulledRefs returns the references m was asked to pull, in order.
 func pulledRefs(m *dockermock.Mock) []string {
 	var refs []string

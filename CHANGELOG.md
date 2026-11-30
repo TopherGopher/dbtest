@@ -32,23 +32,28 @@ others. Now it treats them as equals.
 
 - **A pull asks each registry once, in a random order, then again in a new
   order, until one provides the image or its pull timeout ends.** Each wait
-  between rounds is random, starts below two seconds and doubles each round,
-  up to two minutes. A pull stops early only when the Docker daemon cannot be
-  reached or no registry has the image. A registry that says it has no such
-  image is not asked again in that pull.
+  between rounds is random, under a limit that starts at two seconds and
+  doubles each round, up to two minutes. A pull stops early only when the
+  Docker daemon cannot be reached or no registry has the image. A registry
+  that does not have the image, or refuses it for good, such as a private
+  one, is not asked again in that pull.
 - **`WithPullInOrder()` asks them in a fixed order every round,** in
   `mongod` and `postgres`: the registry the image names, then Docker Hub, its
-  mirror and ghcr.io. Use it if Docker Hub should always be asked first.
+  mirror and ghcr.io. For an image named on Docker Hub, as the defaults are,
+  Docker Hub is then always asked first.
 - **An image named on ECR Public, quay.io or ghcr.io is pulled from every one
   of them too,** since they serve the same image. Before, it was pulled from
   the registry it names alone. An image on any other registry, such as your
   own, is still pulled from there alone, as is each entry of
-  `MONGOTEST_IMAGES` or `DBTEST_POSTGRES_IMAGES`.
-- **A refusal is no longer remembered.** Before, a registry whose rate limit
-  refused a pull was skipped for five minutes. Now every pull asks again.
-- **The daemon is asked for each of the image's names before any registry,**
-  so a copy an earlier run pulled under a mirror's name is used without
-  pulling.
+  `MONGOTEST_IMAGES` or `DBTEST_POSTGRES_IMAGES`. To pull from one registry
+  only, make it the only entry of that variable, or name an image on your own
+  registry.
+- **A rate limit's refusal is no longer remembered between pulls.** Before, a
+  registry whose rate limit refused a pull was skipped for five minutes. Now
+  every pull asks again.
+- **Before asking any registry, a pull checks whether the daemon already has
+  the image under any of its names,** so a copy an earlier run pulled under a
+  mirror's name is used without pulling.
 - **Each attempt goes to the logger set with `WithLogger`:** the image, the
   registry, the round, and what happened. So does the start of a pull, and a
   call that joins a pull already under way.
@@ -84,13 +89,15 @@ others. Now it treats them as equals.
 
 ### Every image this project uses has a copy on ghcr.io
 
-- **ghcr.io holds a copy of every image `mongod` and `postgres` pull by
-  default, and of every image this project's tests pull,** such as
-  `mongo:4.4`, `mongo:7.0` and `postgres:17`. Each copy keeps its Docker Hub
-  path and digest: `library/mongo:8.0` becomes
-  `ghcr.io/tophergopher/dbtest/library/mongo:8.0`. A pull asks ghcr.io for
-  any tag of those repositories; a tag that has no copy is simply not found
-  there. `Image()` returns the ghcr.io name when ghcr.io provided the image.
+- **ghcr.io holds a copy of every image the packages pull by default or this
+  project's tests use,** such as `mongo:4.4`, `mongo:7.0` and
+  `postgres:17`. Each copy keeps its Docker Hub path and digest:
+  `library/mongo:8.0` becomes
+  `ghcr.io/tophergopher/dbtest/library/mongo:8.0`. A pull asks ghcr.io only
+  for those images. `Image()` returns the ghcr.io name when ghcr.io provided
+  the image. When a moving tag such as `mongo:8.0` gets a new build, its copy
+  can lag Docker Hub by half a day or more, since the copy job runs twice a
+  day.
 
 ## v0.4.0
 

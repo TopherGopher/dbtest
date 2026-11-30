@@ -85,6 +85,28 @@ func TestEveryPullAttemptIsLoggedInTheOrderAskedFor(t *testing.T) {
 		asked, "in the fixed order")
 }
 
+// A pull takes a random order by default, and the fixed one with
+// WithPullInOrder.
+func TestAPullTakesARandomOrderUnlessAskedForTheFixedOne(t *testing.T) {
+	postgres.SetPullShuffle(t, func(n int, swap func(i, j int)) {
+		for i, j := 0, n-1; i < j; i, j = i+1, j-1 {
+			swap(i, j) // every random order is the reverse of the fixed one
+		}
+	})
+	succeed := func(context.Context, string) error { return nil }
+	random := pullMock(t)
+	random.ImagePullFunc = succeed
+	inOrder := pullMock(t)
+	inOrder.HostFunc = func() string { return t.Name() + "/in order" }
+	inOrder.ImagePullFunc = succeed
+
+	require.NoError(t, postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(random)), "the random pull works")
+	require.NoError(t, postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(inOrder).WithPullInOrder()), "the fixed pull works")
+
+	assert.Equal(t, "ghcr.io/tophergopher/dbtest/library/postgres:18", random.CallsTo("ImagePull")[0].Args[0], "by default, the round's order decides who is asked first")
+	assert.Equal(t, "docker.io/library/postgres:18", inOrder.CallsTo("ImagePull")[0].Args[0], "with WithPullInOrder, Docker Hub is asked first")
+}
+
 // When Docker Hub and ECR Public both refuse, the container runs the copy
 // on ghcr.io.
 func TestWhenDockerHubAndItsMirrorRefuseTheCopyOnGHCRIsRun(t *testing.T) {

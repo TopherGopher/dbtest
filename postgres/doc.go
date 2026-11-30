@@ -41,8 +41,9 @@
 //	DBTEST_HOST_IP                  the address the tests reach containers at
 //
 // A start pulls an image the daemon does not have. An official image is on
-// Docker Hub, on its mirror on Amazon ECR Public, and, for every tag this
-// project tests with, as a copy on ghcr.io. A pull asks each of them once,
+// Docker Hub, on its mirror on Amazon ECR Public, and, for every image the
+// packages pull by default or this project's tests use, as a copy on
+// ghcr.io. A pull asks each of them once,
 // in a random order, then again in a new order, until one provides the image
 // or the pull timeout ends. [Options.WithPullInOrder] asks them in a fixed
 // order instead. An image named on any other registry, or each entry of

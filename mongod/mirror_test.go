@@ -389,7 +389,7 @@ func TestWhenDockerHubAndItsMirrorRefuseTheCopyOnGHCRIsRun(t *testing.T) {
 		"after Docker Hub, then its mirror")
 }
 
-func TestEveryTagOfACopiedImageIsLookedForOnGHCR(t *testing.T) {
+func TestEveryCopiedImageIsLookedForOnGHCR(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
 	m := pullMock(t)
 	missingImage(m)

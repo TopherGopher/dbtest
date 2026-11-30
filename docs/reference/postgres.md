@@ -97,11 +97,11 @@ through the official image's `POSTGRES_PASSWORD` variable. Other images,
 such as Bitnami's, exit at start.
 
 A start pulls an image the daemon does not have. An official image is on
-Docker Hub, on its mirror on Amazon ECR Public, and, for every tag this
-project tests with, as a copy on ghcr.io. A pull asks each of them once, in a
+Docker Hub, on its mirror on Amazon ECR Public, and, for `postgres:18` and
+`postgres:17`, as a copy on ghcr.io. A pull asks each of them once, in a
 random order, then again in a new order, until one provides the image or the
-pull timeout ends. `WithPullInOrder` asks them in a fixed order instead:
-Docker Hub, then ECR Public, then ghcr.io. `Image()` returns the name of the
+pull timeout ends. `WithPullInOrder` asks them in a fixed order instead: the
+registry the image names, then Docker Hub, its mirror and ghcr.io. `Image()` returns the name of the
 registry that provided the image. An image you name on your own registry, or
 each entry of `DBTEST_POSTGRES_IMAGES`, is pulled from there alone. The logger
 set with `WithLogger` gets a record of every attempt.
