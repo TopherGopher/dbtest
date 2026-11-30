@@ -70,6 +70,7 @@ type Options struct {
 	hostIP       string
 	startTimeout time.Duration
 	pullTimeout  time.Duration
+	pullInOrder  bool
 	labels       map[string]string
 	logger       dockerclient.Logger
 	docker       dockerclient.Client
@@ -156,6 +157,16 @@ func (o Options) WithStartTimeout(d time.Duration) Options {
 // if that is unset.
 func (o Options) WithPullTimeout(d time.Duration) Options {
 	o.pullTimeout = d
+	return o
+}
+
+// WithPullInOrder makes a pull of a missing image ask its registries in a
+// fixed order every round: the registry the image names first, then Docker
+// Hub, its mirror and ghcr.io. By default each round takes a new random
+// order. A call that joins a pull another call started uses that call's
+// order.
+func (o Options) WithPullInOrder() Options {
+	o.pullInOrder = true
 	return o
 }
 

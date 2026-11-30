@@ -23,7 +23,6 @@ var rateLimited = &dockerclient.PullError{Ref: "docker.io/library/postgres:18",
 func pullMock(t testing.TB) *dockermock.Mock {
 	t.Helper()
 	t.Setenv(postgres.EnvImages, "") // CI sets it for the integration tests
-	t.Cleanup(pull.ForgetSpentLimits)
 	m, _ := readyMock(t)
 	m.HostFunc = t.Name
 	m.ImageInspectFunc = func(context.Context, string) (dockerclient.ImageInspect, error) {
@@ -135,7 +134,7 @@ func lastCreate(t testing.TB, m *dockermock.Mock) (string, dockerclient.Containe
 }
 
 func TestTheDefaultImageHasACopyOnGHCR(t *testing.T) {
-	_, ok := pull.Copies(postgres.DefaultImage)
+	_, ok := pull.Copies.Name(postgres.DefaultImage)
 	assert.True(t, ok, "a pull of the default image falls back to its copy, so the copy job must make it")
 }
 

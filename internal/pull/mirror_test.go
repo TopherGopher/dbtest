@@ -27,7 +27,7 @@ func TestWhereAMirrorServesAnImage(t *testing.T) {
 	for _, tc := range cases {
 		var found []string
 		for _, mirror := range mirrors {
-			if name, ok := mirror(tc.ref); ok {
+			if name, ok := mirror.Name(tc.ref); ok {
 				found = append(found, name)
 			}
 		}
@@ -47,29 +47,49 @@ func TestAnImageOffDockerHubOrOutsideTheNamespaceHasNoMirror(t *testing.T) {
 		"Docker.io/library/mongo:7", // docker would take this for another registry
 		"Not A Reference",
 	} {
-		_, ok := OfficialImages(ref)
+		_, ok := OfficialImages.Name(ref)
 		assert.False(t, ok, "%s is not one of Docker Hub's official images", ref)
-		_, ok = HubMirror("mongodb", "quay.io")(ref)
+		_, ok = HubMirror("mongodb", "quay.io").Name(ref)
 		assert.False(t, ok, "%s is not one of MongoDB's images on Docker Hub", ref)
 	}
 }
 
-func TestOnlyTheCopiedImagesHaveACopyOnGHCR(t *testing.T) {
+func TestEveryTagOfACopiedRepositoryIsLookedForOnGHCR(t *testing.T) {
 	cases := []struct{ ref, want string }{
 		{"mongo:8.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"},
-		{"docker.io/library/postgres:18", "ghcr.io/tophergopher/dbtest/library/postgres:18"},
+		{"mongo:4.4", "ghcr.io/tophergopher/dbtest/library/mongo:4.4"},
+		{"docker.io/library/postgres:17", "ghcr.io/tophergopher/dbtest/library/postgres:17"},
 		{"mongodb/mongodb-atlas-local:8.0", "ghcr.io/tophergopher/dbtest/mongodb/mongodb-atlas-local:8.0"},
 	}
 	for _, tc := range cases {
-		got, ok := Copies(tc.ref)
-		assert.True(t, ok, "%s is copied", tc.ref)
-		assert.Equal(t, tc.want, got, "to the same path and tag on ghcr.io")
+		got, ok := Copies.Name(tc.ref)
+		assert.True(t, ok, "%s is in a repository the copy job serves", tc.ref)
+		assert.Equal(t, tc.want, got, "so ghcr.io is asked for it, at the same path and tag")
 	}
-	for _, ref := range []string{"mongo:7.0", "postgres:17", "bitnami/mongodb:8.0", "mongo:8.0@sha256:" + strings.Repeat("d", 64),
-		"public.ecr.aws/docker/library/mongo:8.0", "Not A Reference"} {
-		_, ok := Copies(ref)
-		assert.False(t, ok, "%s is not copied, so it has no copy to fall back to", ref)
+	for _, ref := range []string{"bitnami/mongodb:8.0", "library/redis:7", "Not A Reference"} {
+		_, ok := Copies.Name(ref)
+		assert.False(t, ok, "%s is in no repository the copy job serves, so ghcr.io is not asked", ref)
 	}
+}
+
+func TestAMirrorsNameMapsBackToDockerHub(t *testing.T) {
+	cases := []struct {
+		mirror Mirror
+		ref    string
+	}{
+		{OfficialImages, "public.ecr.aws/docker/library/mongo:4.4"},
+		{HubMirror("mongodb", "quay.io"), "quay.io/mongodb/mongodb-community-server:8.0-ubi9"},
+		{Copies, "ghcr.io/tophergopher/dbtest/library/postgres:18"},
+	}
+	for _, tc := range cases {
+		path, ok := tc.mirror.path(tc.ref)
+		require.True(t, ok, "%s is one of the mirror's names", tc.ref)
+		back, ok := tc.mirror.Name("docker.io/" + path)
+		assert.True(t, ok, "Docker Hub's name for %s maps to the mirror again", tc.ref)
+		assert.Equal(t, tc.ref, back, "to the same name")
+	}
+	_, ok := OfficialImages.path("public.ecr.aws/docker/bitnami/mongodb:8.0")
+	assert.False(t, ok, "a name outside the namespace the mirror serves is not its own")
 }
 
 func TestTheCopyJobCopiesExactlyTheImagesPullsFallBackTo(t *testing.T) {
@@ -97,18 +117,18 @@ func FuzzHubMirror(f *testing.F) {
 	}
 	mongoDB := HubMirror("mongodb", "quay.io")
 	f.Fuzz(func(t *testing.T, ref string) {
-		if mirrored, ok := OfficialImages(ref); ok {
-			assert.True(t, strings.HasPrefix(mirrored, "public.ecr.aws/docker/library/"), "an official image is found only on ECR Public")
-			_, again := OfficialImages(mirrored)
+		for _, m := range []Mirror{OfficialImages, mongoDB, Copies} {
+			mirrored, ok := m.Name(ref)
+			if !ok {
+				continue
+			}
+			assert.True(t, strings.HasPrefix(mirrored, m.Prefix+"/"), "a mirror's name is on the mirror")
+			_, again := m.Name(mirrored)
 			assert.False(t, again, "and a mirror's name is not mirrored again")
-		}
-		if mirrored, ok := mongoDB(ref); ok {
-			assert.True(t, strings.HasPrefix(mirrored, "quay.io/mongodb/"), "a MongoDB image is found only on quay.io")
-		}
-		if copied, ok := Copies(ref); ok {
-			assert.True(t, strings.HasPrefix(copied, "ghcr.io/tophergopher/dbtest/"), "a copy is found only on ghcr.io")
-			_, again := Copies(copied)
-			assert.False(t, again, "and a copy's name is not copied again")
+			path, back := m.path(mirrored)
+			assert.True(t, back, "a mirror's name maps back to Docker Hub")
+			hub, _ := dockerHubPath(ref)
+			assert.Equal(t, hub, path, "to the image it came from")
 		}
 	})
 }

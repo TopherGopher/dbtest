@@ -31,24 +31,19 @@ func pullShared(ctx context.Context, docker dockerclient.Client, image string, c
 	return ref, err
 }
 
-// pullFrom pulls from MONGOTEST_IMAGES's entries when it gave the image, and
-// otherwise from the image's registry, its mirror and its copy.
+// pullFrom pulls from MONGOTEST_IMAGES's entries, in order, when it gave the
+// image, and otherwise from Docker Hub, the image's mirror and its copy.
 func pullFrom(ctx context.Context, docker dockerclient.Client, image string, cfg config) (string, error) {
-	if len(cfg.sources) > 0 {
-		return pull.SharedList(ctx, docker, cfg.sources, cfg.pullTimeout)
-	}
-	return pull.Shared(ctx, docker, image, cfg.pullTimeout, pull.OfficialImages, mongoDBImages, pull.Copies)
+	return pull.Shared(ctx, docker, pull.Request{Image: image, List: cfg.sources,
+		Mirrors: []pull.Mirror{pull.OfficialImages, mongoDBImages, pull.Copies},
+		InOrder: cfg.pullInOrder, Timeout: cfg.pullTimeout, Logger: cfg.logger})
 }
 
 // announceMirror logs that an image is used under another registry's name,
 // which a caller reading the log would otherwise not expect.
-func announceMirror(logger dockerclient.Logger, image, pulled string, cfg config) {
-	switch {
-	case pulled == image:
-	case len(cfg.sources) > 0:
-		logger.Info("Using a later entry of "+EnvImages+", because an earlier one could not provide the image.", "image", image, "entry", pulled)
-	default:
-		logger.Info("Using a mirror's copy of the image, because its own registry could not provide it.", "image", image, "mirror", pulled)
+func announceMirror(logger dockerclient.Logger, image, pulled string) {
+	if pulled != image {
+		logger.Info("Using the image under the name of the registry that provided it.", "image", image, "pulled", pulled)
 	}
 }
 
