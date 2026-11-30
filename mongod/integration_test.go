@@ -51,11 +51,32 @@ func liveDocker(t testing.TB) (dockerclient.Client, context.Context) {
 }
 
 // requireImage has the daemon fetch an image before a test needs it, the way
-// a caller would in TestMain.
-func requireImage(t testing.TB, ctx context.Context, docker dockerclient.Client, image mongod.MongoImage) {
+// a caller would in TestMain, and returns the name the daemon has it under:
+// that of whichever registry provided it.
+func requireImage(t testing.TB, ctx context.Context, docker dockerclient.Client, image mongod.MongoImage) string {
 	t.Helper()
 	err := mongod.PullImage(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(image))
 	require.NoError(t, err, "the image is on the daemon")
+	for _, name := range registryNames(image.Reference()) {
+		if _, err := docker.ImageInspect(ctx, name); err == nil {
+			return name
+		}
+	}
+	return image.Reference()
+}
+
+// registryNames returns the names a pull of an image on Docker Hub may leave
+// it under: Docker Hub's, its mirror's and its copy's on ghcr.io.
+func registryNames(ref string) []string {
+	path, onHub := strings.CutPrefix(ref, "docker.io/")
+	if !onHub {
+		return []string{ref}
+	}
+	mirror := "public.ecr.aws/docker/" + path
+	if strings.HasPrefix(path, "mongodb/") {
+		mirror = "quay.io/" + path
+	}
+	return []string{ref, mirror, "ghcr.io/tophergopher/dbtest/" + path}
 }
 
 // runLabel is a label unique to one test, so the check for containers left
@@ -349,17 +370,16 @@ func TestIntegrationAtlasLocalKeepsAnsweringOnceStartReturns(t *testing.T) {
 func TestIntegrationAtlasLocalWouldDieIfGivenMongodFlags(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	requireImage(t, ctx, docker, mongod.ImageAtlasLocal)
+	pulled := requireImage(t, ctx, docker, mongod.ImageAtlasLocal.WithVersion("8.0"))
 
 	// Start refuses this before the daemon is asked for anything.
 	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithMongodArgs("--quiet"))
 	require.ErrorIs(t, err, mongod.ErrUnsupportedForImage, "the combination is refused rather than attempted")
 
-	// What it is protecting against: the same request made directly. The
-	// version is the one requireImage fetched; with none, the daemon would
-	// go looking for "latest".
+	// What it is protecting against: the same request made directly, from
+	// the image requireImage fetched, under whichever registry's name it has.
 	id, _, err := docker.ContainerCreate(ctx, "", dockerclient.ContainerConfig{
-		Image:  mongod.ImageAtlasLocal.WithVersion("8.0").Reference(),
+		Image:  pulled,
 		Cmd:    []string{"--quiet"},
 		Labels: map[string]string{key: value},
 	})
