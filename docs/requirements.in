@@ -7,4 +7,4 @@
 #   pip install pip-tools
 #   pip-compile --allow-unsafe --generate-hashes --strip-extras \
 #     --output-file=docs/requirements.txt docs/requirements.in
-zensical==0.1.1
+zensical==0.1.3
