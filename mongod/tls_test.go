@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -395,4 +397,94 @@ func TestIntegrationWithTLS(t *testing.T) {
 			assert.Equal(t, "true", writable, "and the server accepts writes")
 		})
 	}
+}
+
+// tempDirForCAFiles points os.TempDir at a new directory, so the files a
+// start leaves can be counted.
+func tempDirForCAFiles(t testing.TB, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if name != "" {
+		dir = dir + "/" + name
+		require.NoError(t, os.Mkdir(dir, 0o700), "the temporary directory is made")
+	}
+	t.Setenv("TMPDIR", dir)
+	return dir
+}
+
+// caFileOf returns the tlsCAFile a container's URI names.
+func caFileOf(t testing.TB, c *mongod.Container) string {
+	t.Helper()
+	uri, err := url.Parse(c.URI())
+	require.NoError(t, err, "the URI parses")
+	path := uri.Query().Get("tlsCAFile")
+	require.NotEmpty(t, path, "a TLS container's URI names a CA file")
+	return path
+}
+
+func TestTheURINamesAFileHoldingTheContainersCA(t *testing.T) {
+	tempDirForCAFiles(t, "")
+	m, into := tlsMock(t)
+	c := startTLS(t, m, mongod.DefaultOptions())
+	keyFile, _ := flagValue(created(t, m).Cmd, "--tlsCertificateKeyFile")
+
+	caPEM, err := os.ReadFile(caFileOf(t, c))
+
+	require.NoError(t, err, "the file exists once the start returns")
+	assert.NoError(t, signedBy(t, into.file(t, keyFile), caPEM, c.Host()),
+		"a client that trusts the file accepts the server")
+	require.NoError(t, c.Stop(context.Background()), "the container stops")
+	_, err = os.Stat(caFileOf(t, c))
+	assert.ErrorIs(t, err, os.ErrNotExist, "the file is removed with the container")
+}
+
+func TestAFailedStartLeavesNoCAFile(t *testing.T) {
+	dir := tempDirForCAFiles(t, "")
+	m, _ := tlsMock(t)
+	m.ContainerStartFunc = func(context.Context, string) error { return errors.New("the daemon refused to start it") }
+
+	_, err := start(t, m, mongod.DefaultOptions().WithTLS().WithStartTimeout(tlsStartTimeout))
+
+	require.Error(t, err, "the start fails")
+	left, readErr := os.ReadDir(dir)
+	require.NoError(t, readErr, "the temporary directory reads")
+	assert.Empty(t, left, "no CA file is left behind")
+}
+
+func TestReapingRemovesTheCAFile(t *testing.T) {
+	tempDirForCAFiles(t, "")
+	m, _ := tlsMock(t)
+	c := startTLS(t, m, mongod.DefaultOptions())
+	path := caFileOf(t, c)
+
+	require.NoError(t, mongod.ReapRunningContainers(context.Background()), "the reap succeeds")
+
+	_, err := os.Stat(path)
+	assert.ErrorIs(t, err, os.ErrNotExist, "the reaper removes the file as it removes the container")
+}
+
+func TestACAFilePathWithASpaceSurvivesTheURI(t *testing.T) {
+	dir := tempDirForCAFiles(t, "a directory")
+	m, _ := tlsMock(t)
+	c := startTLS(t, m, mongod.DefaultOptions())
+
+	path := caFileOf(t, c)
+
+	assert.Equal(t, dir, filepath.Dir(path), "the path decodes to the file's own")
+	_, err := os.Stat(path)
+	assert.NoError(t, err, "and names a file that exists")
+}
+
+func TestAContainerWithoutTLSWritesNoCAFile(t *testing.T) {
+	dir := tempDirForCAFiles(t, "")
+	m, _ := readyMock(t)
+	c := mustStart(t, m, mongod.DefaultOptions())
+
+	uri, err := url.Parse(c.URI())
+
+	require.NoError(t, err, "the URI parses")
+	assert.False(t, uri.Query().Has("tlsCAFile"), "a plain container's URI names no CA file")
+	left, readErr := os.ReadDir(dir)
+	require.NoError(t, readErr, "the temporary directory reads")
+	assert.Empty(t, left, "and nothing is written")
 }

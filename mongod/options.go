@@ -222,11 +222,13 @@ func (o Options) WithoutAuth() Options {
 }
 
 // WithTLS makes mongod accept only TLS connections, with a certificate made
-// for this container. Connect with [Container.URI] and give the driver
-// [Container.TLSConfig], which trusts that certificate. The port is always
-// published, because the certificate must name the address clients dial,
-// and the container has no network address until it starts. An image that takes no mongod flags, such as Atlas
-// Local, refuses it with [ErrUnsupportedForImage].
+// for this container. [Container.URI] names a file holding the certificate
+// authority, so a client given only the URI connects. The file is in the
+// temporary directory of the machine the test runs on, and a process that is
+// killed leaves it behind. The port is always published, because the
+// certificate must name the address clients dial, and the container has no
+// network address until it starts. An image that takes no mongod flags, such
+// as Atlas Local, refuses it with [ErrUnsupportedForImage].
 func (o Options) WithTLS() Options {
 	o.tls = true
 	return o

@@ -5,6 +5,16 @@ what to do if it affects you.
 
 ## Unreleased
 
+### The URI of a TLS container connects on its own
+
+- **`URI()` of a container started with `WithTLS` now ends
+  `&tls=true&tlsCAFile=<path>`,** naming a file in the temporary directory
+  that holds the container's certificate authority. A client given only the
+  URI, such as `mongosh`, a driver in another language or `exporter.New`, now
+  connects; `mongotest` and `mongotestv2` no longer set a TLS configuration
+  of their own. The file is removed with the container, and a process that is
+  killed leaves it behind. `TLSConfig()` still works.
+
 ### A container for a test in one call
 
 - **`mongod.Run(tb)` and `postgres.Run(tb)` start a container for a test,**

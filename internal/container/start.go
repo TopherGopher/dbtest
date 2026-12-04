@@ -63,6 +63,11 @@ type Spec struct {
 	// gets at most half the time the removal has left, and the removal goes
 	// ahead whatever it does.
 	BeforeRemove func(ctx context.Context)
+	// AfterRemove runs once, after the daemon has removed a container whose
+	// start succeeded, for example to delete a file the container's clients
+	// read. It does not run when the removal fails, so a Stop that is tried
+	// again still finds the container, and what it needs, in place.
+	AfterRemove func()
 	// ExitAdvice, if set, is what an ExitedError says to try, such as
 	// giving each container its own volume.
 	ExitAdvice string
@@ -109,7 +114,7 @@ func (c *Container) Start(ctx context.Context, spec Spec) (Endpoint, error) {
 		c.removeAfterFailedStart(ctx)
 		return Endpoint{}, err
 	}
-	c.setBeforeRemove(spec.BeforeRemove)
+	c.setRemoveHooks(spec.BeforeRemove, spec.AfterRemove)
 	return Endpoint{Host: s.host, Port: s.port}, nil
 }
 

@@ -79,17 +79,12 @@ func StartWithOptions(ctx context.Context, opts Options) (*Instance, error) {
 }
 
 // clientOptions returns how to connect to a container. URI carries the
-// address this process can reach, any credentials, and directConnection.
-// directConnection stops the driver from switching to the address a replica
-// set member advertises, localhost:27017, which this process may not reach.
-// The TLS configuration is set after the URI, because applying a URI with
-// tls=true would replace a configuration set before it.
+// address this process can reach, any credentials, directConnection, and
+// with WithTLS the CA file that makes the server trusted. directConnection
+// stops the driver from switching to the address a replica set member
+// advertises, localhost:27017, which this process may not reach.
 func clientOptions(c *mongod.Container) *options.ClientOptions {
-	opts := options.Client().ApplyURI(c.URI())
-	if config := c.TLSConfig(); config != nil {
-		opts.SetTLSConfig(config)
-	}
-	return opts
+	return options.Client().ApplyURI(c.URI())
 }
 
 // Run starts a MongoDB container for a test and connects to it, and removes
@@ -143,8 +138,8 @@ func connect(ctx context.Context, opts *options.ClientOptions) (*mongo.Client, e
 }
 
 // URI returns the connection string the instance connected with. It
-// includes any password, so keep it out of logs. With WithTLS, a driver also
-// needs Container.TLSConfig to trust the server.
+// includes any password, so keep it out of logs. With WithTLS it also names
+// the CA file, which is removed when the instance is stopped.
 func (inst *Instance) URI() string { return inst.uri }
 
 // Stop disconnects the client, then removes the container if the instance

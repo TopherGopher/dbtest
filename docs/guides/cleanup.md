@@ -102,7 +102,9 @@ Keep only data you would leave on that machine.
 
 If the Go process is killed with `SIGKILL`, or the machine loses power, none
 of the above runs. The containers stay until the command under
-[the label](#3-the-label) removes them.
+[the label](#3-the-label) removes them. A container started with `WithTLS`
+also leaves its certificate authority file, named in `URI()` by `tlsCAFile`,
+in the temporary directory.
 
 ## Checking for leaks in a suite
 
