@@ -90,6 +90,10 @@ func clientOptions(c *mongod.Container) *options.ClientOptions {
 // Run starts a MongoDB container for a test and connects to it, and removes
 // it when the test ends. Any failure, Docker being unreachable included,
 // fails the test: it is never skipped.
+//
+// The server is a standalone mongod, not a replica set, so transactions and
+// change streams fail on it. For those, start it with
+// RunWithOptions(t, DefaultOptions().WithReplicaSet("rs0")).
 func Run(tb testing.TB) *Instance {
 	tb.Helper()
 	return RunWithOptions(tb, DefaultOptions())

@@ -53,6 +53,7 @@ running Docker or Podman daemon:
 **`mongotest.Run(t)`**, or `mongotestv2.Run(t)`, starts a container from the
 official `mongo` image, connects a client to it, and removes the container
 when the test ends, pass or fail. Without a Docker daemon, the test fails; it is not skipped.
+The server is a standalone mongod, not a replica set, so transactions and change streams fail on it. For those, start it with `mongotest.RunWithOptions(t, mongotest.DefaultOptions().WithReplicaSet("rs0"))`, as [Replica sets](../guides/replica-sets.md) shows.
 
 **`Database` and `Collection`** are the official driver's own methods. `Run`
 returns an `*Instance`, which embeds the driver's `*mongo.Client`, so every
