@@ -69,8 +69,10 @@ go test ./dockerclient/ -run='^$' -fuzz=FuzzCheckID -fuzztime=30s
 
 To run the benchmarks as CI does, and compare two runs, use the script and
 the pinned `benchstat`. `clients` writes `root.txt` and `mobyclient.txt`, and
-`start` writes `start.txt`; compare the file you need. `benchstat` runs from
-`.github/tools`, so give it absolute paths, such as those `mktemp -d` makes:
+`start` writes `start.txt`; compare the file you need. `clients` takes a third
+argument, `root` or `mobyclient`, to run one module and write its file only.
+`benchstat` runs from `.github/tools`, so give it absolute paths, such as
+those `mktemp -d` makes:
 
 ```sh
 before=$(mktemp -d) after=$(mktemp -d)
