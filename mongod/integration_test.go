@@ -186,12 +186,12 @@ func TestIntegrationAReplicaSetAcceptsWritesWhenStartReturns(t *testing.T) {
 }
 
 // Images before MongoDB 5.0 have only the legacy mongo shell, so this is the
-// one start that initiates a set with it. The image comes from public ECR
-// because Docker Hub limits pulls, and requireImage fetches it on a first run.
+// one start that initiates a set with it. The image is named by its version
+// alone, so a pull asks every registry, and requireImage fetches it on a first run.
 func TestIntegrationAReplicaSetIsInitiatedWithTheLegacyShell(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	legacy := mongod.ImagePublicECR.WithVersion("4.4")
+	legacy := mongod.MustParseMongoImage("4.4")
 	requireImage(t, ctx, docker, legacy)
 
 	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(legacy).WithReplicaSet("rs0").WithLabel(key, value))
