@@ -179,7 +179,7 @@
 //   - ErrDaemonResponse (ResponseError): the daemon's answer could not be
 //     used, or a request that reached it broke off partway.
 //
-//   - ErrStream (StreamError), ErrPull (PullError): an exec stream or a pull
+//   - ErrStream (StreamError), ErrPull (PullError): a stream or a pull
 //     progress stream reported a problem.
 //
 //   - ErrRateLimited (StatusError or PullError): a registry refused a pull
