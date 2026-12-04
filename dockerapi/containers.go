@@ -5,7 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 )
+
+// deliberateAllocation holds what ContainerInspect allocates on purpose, to
+// show the allocation check failing. The next commit removes it.
+var deliberateAllocation atomic.Pointer[[64]byte]
 
 // createResponse is the body of a successful POST /containers/create.
 type createResponse struct {
@@ -104,6 +109,9 @@ func (c *Client) ContainerInspect(ctx context.Context, id string) (ContainerInsp
 	id, err := checkID("container", id)
 	if err != nil {
 		return out, err
+	}
+	for range 8 {
+		deliberateAllocation.Store(new([64]byte))
 	}
 	err = c.getJSON(ctx, "/containers/"+id+"/json", &out)
 	return out, err
