@@ -55,6 +55,7 @@ jobs:
           - library/mongo:6.0
           - library/mongo:4.4
           - mongodb/mongodb-community-server:8.0-ubi9
+          - mongodb/mongodb-community-server:8.0-ubi9-slim
           - mongodb/mongodb-atlas-local:8.0
           - mongodb/mongodb-enterprise-server:8.0-ubi9
           - library/postgres:18

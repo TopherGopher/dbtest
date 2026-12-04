@@ -98,22 +98,29 @@ func ExampleStartWithOptions() {
 	// postgres postgres
 }
 
-// WithVersion with registries pulls from them alone, in the order given. The
-// image is the first registry's.
+// WithVersion with no registries names the version of the image. With
+// registries it pulls from them alone, in the order given, and the image is
+// named on the first: a registry is a host and an optional path, and the
+// image's Docker Hub path follows it.
 func ExampleOptions_WithVersion() {
 	docker, closeDocker := exampleDocker()
 	defer closeDocker()
 	ctx := context.Background()
 
-	c, err := postgres.StartWithOptions(ctx, postgres.DefaultOptions().WithDocker(docker).WithVersion("17", "ghcr.io/tophergopher/dbtest", "docker.io"))
-	if err != nil {
-		fmt.Println("cannot start PostgreSQL:", err)
-		return
+	for _, opts := range []postgres.Options{
+		postgres.DefaultOptions().WithVersion("17"),
+		postgres.DefaultOptions().WithVersion("17", "ghcr.io/tophergopher/dbtest"),
+	} {
+		c, err := postgres.StartWithOptions(ctx, opts.WithDocker(docker))
+		if err != nil {
+			fmt.Println("cannot start PostgreSQL:", err)
+			return
+		}
+		defer c.Stop(ctx)
+		fmt.Println(c.Image())
 	}
-	defer c.Stop(ctx)
-
-	fmt.Println(c.Image())
 	// Output:
+	// docker.io/library/postgres:17
 	// ghcr.io/tophergopher/dbtest/library/postgres:17
 }
 

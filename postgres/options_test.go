@@ -52,6 +52,9 @@ func TestTheImageAStartRuns(t *testing.T) {
 		{name: "a lone version from the variable", opts: postgres.DefaultOptions(), fromEnv: "16", want: "docker.io/library/postgres:16"},
 		{name: "a variable of only spaces is unset", opts: postgres.DefaultOptions(), fromEnv: "  ", want: "docker.io/library/postgres:18"},
 		{name: "a name that only starts like a version", opts: postgres.DefaultOptions().WithImage("vault"), want: "vault"},
+		{name: "a name that is only a v", opts: postgres.DefaultOptions().WithImage("v"), want: "v"},
+		{name: "a name with a tag that starts with v and a digit", opts: postgres.DefaultOptions().WithImage("v8:1.0"), want: "v8:1.0"},
+		{name: "a name on Docker Hub that starts with v and a digit", opts: postgres.DefaultOptions().WithImage("docker.io/library/v8"), want: "docker.io/library/v8"},
 		{name: "an option wins outright over the variable", opts: postgres.DefaultOptions().WithImage("17"), fromEnv: "mirror.corp.example/postgres",
 			want: "docker.io/library/postgres:17"},
 	}
@@ -115,6 +118,7 @@ func TestOptionsThatCannotWorkAreRefused(t *testing.T) {
 		{name: "a registry that does not start with a host", opts: postgres.DefaultOptions().WithVersion("17", "tophergopher")},
 		{name: "a registry that ends in a slash", opts: postgres.DefaultOptions().WithVersion("17", "docker.io/")},
 		{name: "registries for an image named on a mirror", opts: postgres.DefaultOptions().WithImage("mirror.corp.example/postgres").WithVersion("17", "docker.io")},
+		{name: "a version written with a leading v in the variable", opts: postgres.DefaultOptions(), env: map[string]string{postgres.EnvImage: "v17"}},
 		{name: "an empty host address", opts: postgres.DefaultOptions().WithHostIP(""), matches: postgres.ErrEmptyHostIP},
 		{name: "a port above the range", opts: postgres.DefaultOptions().WithPort(70000)},
 		{name: "a negative port", opts: postgres.DefaultOptions().WithPort(-1)},

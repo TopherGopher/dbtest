@@ -172,7 +172,7 @@ func badVersion(version, problem string) error {
 // badRegistry reports a WithVersion registry that cannot be used.
 func badRegistry(registry, problem string) error {
 	return &optionError{option: "WithVersion", problem: fmt.Sprintf("the registry %q %s", registry, problem),
-		fix: `Pass the host and any path Docker Hub's paths go under, such as "docker.io" or "ghcr.io/tophergopher/dbtest", or leave the registries out`}
+		fix: `Pass a host with an optional path, such as "docker.io" or "ghcr.io/tophergopher/dbtest", or leave the registries out`}
 }
 
 // registriesForAnotherRegistry reports registries given for an image that
@@ -411,9 +411,12 @@ type NoSuchVersionError struct {
 	Image MongoImage // as resolved, including the version at fault
 }
 
+// exampleOSVersion is a tag, with an OS variant, to suggest in an error.
+const exampleOSVersion = "8.0-ubi9"
+
 func (e *NoSuchVersionError) Error() string {
 	return fmt.Sprintf("mongod: %s publishes no tag %q: every tag there names an OS variant. Pass a tag such as %q",
-		e.Image.Repository, e.Image.Version, "8.0-ubi9")
+		e.Image.Repository, e.Image.Version, exampleOSVersion)
 }
 
 func (e *NoSuchVersionError) Is(target error) bool {

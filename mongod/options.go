@@ -115,7 +115,10 @@ type Options struct {
 func DefaultOptions() Options { return Options{} }
 
 // WithImage sets the image from a reference. Only the parts it names change,
-// and a name with no registry is taken to be Docker Hub's:
+// and a name with no registry is taken to be Docker Hub's. A name given with
+// no version runs its latest tag, as it does for Docker, so WithImage("mongo")
+// runs mongo:latest. Only a start that names no image, such as Start(ctx),
+// runs the pinned mongo:8.0:
 //
 //	"8.0"                                    the version
 //	"mongodb/mongodb-atlas-local"            the image, at its latest tag unless a version was named
@@ -151,19 +154,30 @@ func (o Options) WithMongoImage(img MongoImage) Options {
 	return o
 }
 
-// WithVersion sets the version, a tag such as "7.0" or "8.0-ubi9" or a digest
-// such as "sha256:" and 64 hex digits, and the registries to pull from. With
-// no registries a pull asks the same ones as WithImage does. With some, it
-// asks them in the order given, every round, and nothing else. This is the
-// option form of [EnvImages].
+// WithVersion sets the version, a tag such as "7.0" or "8.0-ubi9", or a digest
+// such as "sha256:" followed by 64 hex digits, and optionally the registries
+// to pull from. A mistake surfaces at [Start], as with the other options.
 //
-// A registry is where Docker Hub's paths are kept, such as "docker.io",
-// "public.ecr.aws/docker" or "ghcr.io/tophergopher/dbtest". The image must
-// be one the registries hold: ECR Public has only Docker's official images.
-// Registries are refused for an image that names a registry of its own.
+// With no registries a pull asks the registries WithImage does. With some it
+// asks exactly those, in the order given, in every round, and nothing else. A
+// round asks each registry once, and a pull repeats rounds until one provides
+// the image. This is the option form of [EnvImages].
+//
+// A registry is a host and an optional path, such as
+// "ghcr.io/tophergopher/dbtest". The image's Docker Hub path is added after
+// it, then the version. So the default image at "8.0" is
+// "docker.io/library/mongo:8.0" under "docker.io" and
+// "ghcr.io/tophergopher/dbtest/library/mongo:8.0" under that registry. The
+// image must be one the registry holds: ECR Public has only Docker's official
+// images. Registries are refused for an image that names a registry of its
+// own.
 //
 // Like WithImage it changes the version and leaves the image as it was, in
 // either order. A later call replaces both the version and the registries.
+// MONGOTEST_IMAGE can still supply the image. WithMongoImage(ImageCommunity)
+// or ImageEnterprise with a plain "8.0" is refused with [ErrNoSuchVersion],
+// because those repositories have only tags that name an OS, such as
+// "8.0-ubi9".
 func (o Options) WithVersion(version string, registries ...string) Options {
 	if err := checkVersion(version); err != nil {
 		return o.refused(err)

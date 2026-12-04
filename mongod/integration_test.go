@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerapi"
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/internal/pull"
 	"github.com/tophergopher/dbtest/mongod"
 )
 
@@ -57,7 +58,18 @@ var (
 	communityImage  = mongod.ImageCommunity.WithVersion("8.0-ubi9")
 	enterpriseImage = mongod.ImageEnterprise.WithVersion("8.0-ubi9")
 	atlasLocalImage = mongod.ImageAtlasLocal.WithVersion("8.0")
+	communitySlim   = mongod.ImageCommunity.WithVersion("8.0-ubi9-slim")
+	legacyShell     = mongod.MustParseMongoImage("mongo:4.4")
 )
+
+// A test that pulls an image no copy holds depends on Docker Hub and ECR
+// Public alone, which limit pulls. It needs no daemon.
+func TestEveryImageTheIntegrationTestsStartHasACopyOnGHCR(t *testing.T) {
+	for _, image := range []mongod.MongoImage{officialImage, communityImage, enterpriseImage, atlasLocalImage, communitySlim, legacyShell} {
+		_, ok := pull.Copies.Name(image.Reference())
+		assert.True(t, ok, "%s has no copy on ghcr.io, so a test that starts it can fail on a registry's pull limit", image.Reference())
+	}
+}
 
 // requireImage has the daemon fetch an image before a test needs it, the way
 // a caller would in TestMain, and returns the name the daemon has it under:
@@ -77,15 +89,13 @@ func requireImage(t testing.TB, ctx context.Context, docker dockerclient.Client,
 // registryNames returns the names a pull of an image on Docker Hub may leave
 // it under: Docker Hub's, its mirror's and its copy's on ghcr.io.
 func registryNames(ref string) []string {
-	path, onHub := strings.CutPrefix(ref, "docker.io/")
-	if !onHub {
-		return []string{ref}
+	names := []string{ref}
+	for _, mirror := range []pull.Mirror{pull.OfficialImages, pull.HubMirror("mongodb", "quay.io"), pull.Copies} {
+		if name, ok := mirror.Name(ref); ok {
+			names = append(names, name)
+		}
 	}
-	mirror := "public.ecr.aws/docker/" + path
-	if strings.HasPrefix(path, "mongodb/") {
-		mirror = "quay.io/" + path
-	}
-	return []string{ref, mirror, "ghcr.io/tophergopher/dbtest/" + path}
+	return names
 }
 
 // runLabel is a label unique to one test, so the check for containers left
@@ -491,7 +501,7 @@ func TestIntegrationAReplicaSetWithAuthAcceptsWritesWhenStartReturns(t *testing.
 		{name: "docker official", image: officialImage},
 		{name: "mongodb community server", image: communityImage},
 		{name: "mongodb enterprise server", image: enterpriseImage},
-		{name: "mongodb community server slim", image: communityImage.WithVersion("8.0-ubi9-slim")},
+		{name: "mongodb community server slim", image: communitySlim},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -49,8 +49,8 @@ tests. `Start(ctx)` is `StartWithOptions(ctx, mongod.DefaultOptions())`.
 
 | Method on `Options` | Effect |
 | --- | --- |
-| `WithImage(ref)` | The image. A version (`"7.0"`) changes only the tag, a repository changes only the repository, and a full reference replaces the image. |
-| `WithVersion(version, registries...)` | The version, a tag such as `"7.0"` or a digest, and optionally the registries to pull from, in order; see [Which image](#which-image). |
+| `WithImage(ref)` | The image. A version (`"7.0"`) changes only the tag, a repository changes only the repository, and a full reference replaces the image. A name with no version runs `latest`: `WithImage("mongo")` runs `mongo:latest`, while `Start(ctx)` with no image runs the pinned `mongo:8.0`. |
+| `WithVersion(version, registries...)` | The version, a tag such as `"7.0"` or a digest, and optionally the registries to pull from, in order; see [Which image](#which-image). A registry is a host and an optional path, such as `ghcr.io/tophergopher/dbtest`. |
 | `WithMongoImage(img)` | An image value, such as one of the [known images](#which-image). Only the parts the value names change, so a version named earlier is kept unless the value names one. |
 | `WithReplicaSet(name)` | A single-member [replica set](#replica-sets), ready for writes. |
 | `WithAuth(user, password)`, `WithoutAuth()` | See [Who can connect](#who-can-connect). |
@@ -196,12 +196,14 @@ there alone. So is each entry of `MONGOTEST_IMAGES`, in its order, with
 nothing added. `WithVersion` with registries is a third way to keep pulls to
 registries you choose.
 
-`WithVersion(version, registries...)` takes a tag or a digest, such as
-`"sha256:"` and 64 hex digits, which names the image `name@sha256:...`. A tag
-and a digest together are refused. The registries are the option form of
-`MONGOTEST_IMAGES`: the image is pulled from them in the order given, every
-round, and from nothing else. A registry is the prefix under which a registry
-keeps Docker Hub's paths:
+`WithVersion(version, registries...)` takes a tag or a digest, written
+`sha256:` followed by 64 hex digits, which names the image `name@sha256:...`.
+A tag and a digest together are refused. The registries are the option form
+of `MONGOTEST_IMAGES`: the image is pulled from them in the order given, and
+from nothing else. A pull asks each registry once per round, and repeats
+rounds until one provides the image. A registry is a host and an optional
+path, such as `ghcr.io/tophergopher/dbtest`; the image's Docker Hub path is
+added after it:
 
 ```go title="Illustration, not compiled"
 mongod.DefaultOptions().WithVersion("7.0", "ghcr.io/tophergopher/dbtest", "docker.io")

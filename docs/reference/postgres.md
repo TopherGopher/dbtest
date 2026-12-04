@@ -62,7 +62,7 @@ between tests.
 | Method on `Options` | Effect |
 | --- | --- |
 | `WithImage(ref)` | The image; see [Which image](#which-image). |
-| `WithVersion(version, registries...)` | The version, a tag or a digest, and optionally the registries to pull from, in order; see [Which image](#which-image). |
+| `WithVersion(version, registries...)` | The version, a tag or a digest, and optionally the registries to pull from, in order; see [Which image](#which-image). A registry is a host and an optional path, such as `ghcr.io/tophergopher/dbtest`. |
 | `WithPort(port)` | A fixed host port. Prefer the default: another process can take a port you found free before the container binds it. |
 | `WithHostIP(host)` | The address the tests reach containers at, for a remote or nested daemon; see [Remote and nested daemons](../guides/remote-daemons.md). |
 | `WithStartTimeout(d)` | How long a start waits. The default is one minute, and zero means the default. |
@@ -102,8 +102,9 @@ postgres.DefaultOptions().WithImage("pgvector/pgvector").WithVersion("pg17")
 postgres.DefaultOptions().WithVersion("pg17").WithImage("pgvector/pgvector")
 ```
 
-Both run `pgvector/pgvector:pg17`. Only images built on the official
-one work, such as PostGIS and pgvector, because the start sets the password
+Both run `pgvector/pgvector:pg17`.
+
+Only images built on the official one work, such as PostGIS and pgvector, because the start sets the password
 through the official image's `POSTGRES_PASSWORD` variable. Other images,
 such as Bitnami's, exit at start.
 
@@ -119,8 +120,10 @@ set with `WithLogger` gets a record of every attempt.
 
 `WithVersion(version, registries...)` with registries is the option form of
 `DBTEST_POSTGRES_IMAGES`: the image is pulled from the registries in the order
-given, every round, and from nothing else. A registry is the prefix under
-which a registry keeps Docker Hub's paths:
+given, and from nothing else. A pull asks each registry once per round, and
+repeats rounds until one provides the image. A registry is a host and an
+optional path, such as `ghcr.io/tophergopher/dbtest`; the image's Docker Hub
+path is added after it:
 
 ```go title="Illustration, not compiled"
 postgres.DefaultOptions().WithVersion("17", "ghcr.io/tophergopher/dbtest", "docker.io")
@@ -128,7 +131,9 @@ postgres.DefaultOptions().WithVersion("17", "ghcr.io/tophergopher/dbtest", "dock
 ```
 
 Without registries, `WithVersion("17")` pulls as `WithImage("17")` does. A
-later `WithVersion` replaces both the version and the registries. A digest
+later `WithVersion` replaces both the version and the registries. A version
+named for no image is the official image's, and `DBTEST_POSTGRES_IMAGE` is
+not read. A digest, written `sha256:` followed by 64 hex digits,
 makes the image `name@sha256:...`, and a tag with a digest is refused. The
 package does not know which registry holds which image. `WithVersion` refuses
 an empty version, one with a `/` or an `@`, a version written with a leading

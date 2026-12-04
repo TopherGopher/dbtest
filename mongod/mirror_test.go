@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerclient"
 	"github.com/tophergopher/dbtest/dockermock"
+	"github.com/tophergopher/dbtest/internal/pull"
 	"github.com/tophergopher/dbtest/mongod"
 )
 
@@ -536,4 +537,42 @@ func TestWithVersionIsNotCombinedWithTheImagesVariable(t *testing.T) {
 	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithVersion("7.0", "docker.io")), "the image pulls")
 
 	assert.Equal(t, []string{"docker.io/library/mongo:7.0"}, pulled(m), "an option naming a version decides the registries")
+}
+
+func TestALaterWithVersionReplacesTheEarlierRegistries(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	opts := mongod.DefaultOptions().WithDocker(m).WithVersion("8.0", "ghcr.io/tophergopher/dbtest").WithVersion("7.0").WithPullInOrder()
+
+	require.NoError(t, mongod.PullImage(context.Background(), opts), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/mongo:7.0"}, pulled(m), "the library's registries are asked again, Docker Hub first")
+}
+
+func TestAPullFromListedRegistriesThatAllLackTheImageReturnsEachFailure(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error {
+		return &dockerclient.StatusError{StatusCode: 404, Method: "POST", Path: "/images/create", Message: "manifest unknown"}
+	}
+
+	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithVersion("7.0", "docker.io", "ghcr.io/tophergopher/dbtest"))
+
+	var failed *pull.SourcesError
+	assert.ErrorAs(t, err, &failed, "the error holds what each registry said")
+}
+
+func TestWithVersionAndRegistriesTakeTheImageFromTheEnvironment(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	t.Setenv(mongod.EnvImage, "mongodb/mongodb-community-server")
+
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithVersion("8.0-ubi9", "quay.io")), "the image pulls")
+
+	assert.Equal(t, []string{"quay.io/mongodb/mongodb-community-server:8.0-ubi9"}, pulled(m), "the image is the environment's, at the version and registry given")
 }

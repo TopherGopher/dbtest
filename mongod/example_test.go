@@ -48,7 +48,7 @@ func exampleDocker() (dockerclient.Client, func()) {
 	// started without credentials never asks.
 	go acceptAll(listener, enforcingMongod)
 
-	fake := dockermock.NewFake(dockermock.WithImages("docker.io/library/mongo:8.0", "docker.io/library/mongo:7.0", "mirror.corp.example/mongo:latest", "ghcr.io/tophergopher/dbtest/library/mongo:7.0"))
+	fake := dockermock.NewFake(dockermock.WithImages("docker.io/library/mongo:8.0", "docker.io/library/mongo:7.0", "mirror.corp.example/mongo:latest", "ghcr.io/tophergopher/dbtest/library/mongo:7.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"))
 	return stage{Fake: fake, port: listener.Addr().(*net.TCPAddr).Port}, func() { _ = listener.Close() }
 }
 
@@ -172,23 +172,30 @@ func ExampleOptions() {
 	// docker.io/library/mongo:7.0 ""
 }
 
-// WithVersion with registries pulls from them alone, in the order given. The
-// image is the first registry's.
+// WithVersion with no registries names the version of the image. With
+// registries it pulls from them alone, in the order given, and the image is
+// named on the first: a registry is a host and an optional path, and the
+// image's Docker Hub path follows it.
 func ExampleOptions_WithVersion() {
 	docker, closeDocker := exampleDocker()
 	defer closeDocker()
+	ctx := context.Background()
 
-	c, err := mongod.StartWithOptions(context.Background(),
-		mongod.DefaultOptions().WithDocker(docker).WithVersion("7.0", "ghcr.io/tophergopher/dbtest", "docker.io"))
-	if err != nil {
-		fmt.Println("cannot start mongod:", err)
-		return
+	for _, opts := range []mongod.Options{
+		mongod.DefaultOptions().WithVersion("8.0"),
+		mongod.DefaultOptions().WithVersion("8.0", "ghcr.io/tophergopher/dbtest"),
+	} {
+		c, err := mongod.StartWithOptions(ctx, opts.WithDocker(docker))
+		if err != nil {
+			fmt.Println("cannot start mongod:", err)
+			return
+		}
+		defer c.Stop(context.Background())
+		fmt.Println(c.Image())
 	}
-	defer c.Stop(context.Background())
-
-	fmt.Println(c.Image())
 	// Output:
-	// ghcr.io/tophergopher/dbtest/library/mongo:7.0
+	// docker.io/library/mongo:8.0
+	// ghcr.io/tophergopher/dbtest/library/mongo:8.0
 }
 
 // A version on its own keeps the default image, and a repository on its own

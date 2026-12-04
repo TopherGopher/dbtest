@@ -74,7 +74,7 @@ func badVersion(version, problem string) error {
 // badRegistry reports a WithVersion registry that cannot be used.
 func badRegistry(registry, problem string) error {
 	return &optionError{option: "WithVersion", problem: "the registry " + strconv.Quote(registry) + " " + problem,
-		fix: `Pass the host and any path Docker Hub's paths go under, such as "docker.io" or "ghcr.io/tophergopher/dbtest", or leave the registries out`}
+		fix: `Pass a host with an optional path, such as "docker.io" or "ghcr.io/tophergopher/dbtest", or leave the registries out`}
 }
 
 // registriesForAnotherRegistry reports registries given for an image that

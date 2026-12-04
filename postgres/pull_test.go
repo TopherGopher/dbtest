@@ -287,3 +287,25 @@ func TestWithVersionIsNotCombinedWithTheImagesVariable(t *testing.T) {
 
 	assert.Equal(t, []string{"docker.io/library/postgres:17"}, pulledRefs(m), "an option naming a version decides the registries")
 }
+
+func TestALaterWithVersionReplacesTheEarlierRegistries(t *testing.T) {
+	m := pullMock(t)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	opts := postgres.DefaultOptions().WithDocker(m).WithVersion("17", "ghcr.io/tophergopher/dbtest").WithVersion("16").WithPullInOrder()
+
+	require.NoError(t, postgres.PullImage(context.Background(), opts), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/postgres:16"}, pulledRefs(m), "the library's registries are asked again, Docker Hub first")
+}
+
+func TestAPullFromListedRegistriesThatAllLackTheImageReturnsEachFailure(t *testing.T) {
+	m := pullMock(t)
+	m.ImagePullFunc = func(context.Context, string) error {
+		return &dockerclient.StatusError{StatusCode: 404, Method: "POST", Path: "/images/create", Message: "manifest unknown"}
+	}
+
+	err := postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(m).WithVersion("17", "docker.io", "ghcr.io/tophergopher/dbtest"))
+
+	var failed *pull.SourcesError
+	assert.ErrorAs(t, err, &failed, "the error holds what each registry said")
+}

@@ -122,19 +122,27 @@ func (o Options) WithImage(ref string) Options {
 	return o
 }
 
-// WithVersion sets the version, a tag such as "17" or "pg17" or a digest
-// such as "sha256:" and 64 hex digits, and the registries to pull from. With
-// no registries a pull asks the same ones as WithImage does. With some, it
-// asks them in the order given, every round, and nothing else. This is the
-// option form of [EnvImages].
+// WithVersion sets the version, a tag such as "17" or "pg17", or a digest such
+// as "sha256:" followed by 64 hex digits, and optionally the registries to
+// pull from. A mistake surfaces at [Start], as with the other options.
 //
-// A registry is where Docker Hub's paths are kept, such as "docker.io",
-// "public.ecr.aws/docker" or "ghcr.io/tophergopher/dbtest". The image must
-// be one the registries hold. Registries are refused for an image that names
-// a registry of its own.
+// With no registries a pull asks the registries WithImage does. With some it
+// asks exactly those, in the order given, in every round, and nothing else. A
+// round asks each registry once, and a pull repeats rounds until one provides
+// the image. This is the option form of [EnvImages].
+//
+// A registry is a host and an optional path, such as
+// "ghcr.io/tophergopher/dbtest". The image's Docker Hub path is added after
+// it, then the version. So the default image at "17" is
+// "docker.io/library/postgres:17" under "docker.io" and
+// "ghcr.io/tophergopher/dbtest/library/postgres:17" under that registry.
+// The image must be one the registry holds. Registries are refused for an
+// image that names a registry of its own.
 //
 // Like WithImage it changes the version and leaves the image as it was, in
 // either order. A later call replaces both the version and the registries.
+// Unlike in the mongod package, a version means the environment's image,
+// [EnvImage], is not read: with no image named, the official one runs.
 func (o Options) WithVersion(version string, registries ...string) Options {
 	if err := checkVersion(version); err != nil {
 		return o.refused(err)

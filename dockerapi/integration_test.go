@@ -15,7 +15,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/tophergopher/dbtest/internal/pull"
 )
 
 // These tests talk to a real Docker daemon located through the normal
@@ -23,28 +22,62 @@ import (
 // skip, when no daemon is reachable: dbtest is a Docker-based test helper
 // and a silently skipped suite would hide a broken client.
 
-// integrationImage is the image the tests run, named the Docker Hub way.
-const integrationImage = "docker.io/library/mongo:8"
+// integrationImages are where the tests get their image, in order: the
+// project's public copy on ghcr.io, then Docker Hub, then Amazon ECR Public.
+// Docker Hub and ECR Public limit anonymous pulls, and these tests are about
+// the client, not the registries, so they ask the copy first and the others
+// only if it fails.
+var integrationImages = []string{
+	"ghcr.io/tophergopher/dbtest/library/mongo:8",
+	"docker.io/library/mongo:8",
+	"public.ecr.aws/docker/library/mongo:8",
+}
 
-// pullIntegrationImage gets integrationImage onto the daemon from every
-// registry the library uses, and returns the name the daemon has it under.
-// A daemon that already has the image is asked for nothing, so no
-// registry's pull limit decides whether these tests pass.
+// imagePull is the one pull a run makes, whichever test needs the image
+// first. Each test that needs it gets that pull's result.
+var imagePull struct {
+	once sync.Once
+	name string
+	err  error
+}
+
+// pullTimeout is DBTEST_PULL_TIMEOUT if it is set, and nine minutes, which is
+// mongod.DefaultPullTimeout, if not. This package cannot import mongod.
+func pullTimeout() (time.Duration, error) {
+	raw := os.Getenv("DBTEST_PULL_TIMEOUT")
+	if raw == "" {
+		return 9 * time.Minute, nil
+	}
+	return time.ParseDuration(raw)
+}
+
+// pullIntegrationImage calls the client's ImagePull on each of
+// integrationImages in order until one succeeds, the first time it is called,
+// and returns the name that worked every time.
 func pullIntegrationImage(t testing.TB, c *Client) string {
 	t.Helper()
-	timeout := 9 * time.Minute // mongod.DefaultPullTimeout, which this package cannot import
-	if raw := os.Getenv("DBTEST_PULL_TIMEOUT"); raw != "" {
-		d, err := time.ParseDuration(raw)
-		require.NoError(t, err, "DBTEST_PULL_TIMEOUT must be a duration such as 25m")
-		timeout = d
-	}
-	// liveClient's context ends after three minutes, which a pull may outlast.
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	ref, err := pull.Shared(ctx, c, pull.Request{Image: integrationImage,
-		Mirrors: []pull.Mirror{pull.OfficialImages, pull.Copies}, Timeout: timeout})
-	require.NoError(t, err, "pulling %s from the registries", integrationImage)
-	return ref
+	imagePull.once.Do(func() {
+		// liveClient's context ends after three minutes, which a pull may outlast.
+		timeout, err := pullTimeout()
+		if err != nil {
+			imagePull.err = err
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		var errs []error
+		for _, name := range integrationImages {
+			err := c.ImagePull(ctx, name)
+			if err == nil {
+				imagePull.name = name
+				return
+			}
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+		imagePull.err = errors.Join(errs...)
+	})
+	require.NoError(t, imagePull.err, "pulling the image from every registry")
+	return imagePull.name
 }
 
 func freePort(t testing.TB) int {
@@ -144,7 +177,7 @@ func TestIntegrationImagePullAndInspect(t *testing.T) {
 
 func TestIntegrationContainerLifecycle(t *testing.T) {
 	c, ctx := liveClient(t)
-	img := integrationImage
+	img := integrationImages[0]
 	port := freePort(t)
 	name := "dockerapi-it-" + strconv.Itoa(port)
 
