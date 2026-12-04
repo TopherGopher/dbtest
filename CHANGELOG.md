@@ -5,6 +5,49 @@ what to do if it affects you.
 
 ## Unreleased
 
+### pgtest.Attach gives up on a silent server
+
+- **`pgtest.Attach` gives up on a server that does not answer after 30
+  seconds,** where it used to wait 2 minutes. A `connect_timeout` in the URI,
+  or `PGCONNECT_TIMEOUT`, replaces the 30 seconds, and a deadline on `ctx`
+  still ends the wait sooner. If a server of yours needs longer to answer, set
+  `connect_timeout`.
+
+### pgtest.Attach's unreadable-URI error matches ErrNotConnected
+
+- **`pgtest.Attach` with an empty URI, or one pgx cannot read, returns an
+  error that matches `ErrNotConnected` as well as `ErrInvalidURI`,** as
+  `mongotest.Attach` does. The message is unchanged. If you use
+  `errors.Is(err, ErrNotConnected)` to mean "the server is not reachable,"
+  also check `ErrInvalidURI`, which is not fixed by a retry.
+
+### pgtest names the `PG*` variable that breaks a start
+
+- **`pgtest.Start` and `Run` return `ErrInvalidEnvironment` when a `PG*`
+  variable in the environment holds a value pgx cannot use,** such as a
+  `PGSERVICE` that names no service. They used to return `ErrInvalidURI`,
+  which pointed at a URI the caller never gave. The message lists the `PG*`
+  variables that are set, never their values: correct or unset the one that is
+  wrong. `Attach` is unchanged. If you check `errors.Is(err, ErrInvalidURI)`
+  after `Start`, check `ErrInvalidEnvironment` too.
+
+### `exporter.WriteCSV` refuses a field name that contains a comma
+
+- **`WriteCSV` returns an error that matches `exporter.ErrCommaInFieldName`
+  and `ErrExport`.** Before, a field name with a comma produced a CSV with
+  the wrong columns: `"a,b"` became two columns, `a` and `b`. If you meant
+  two fields, pass two elements, `"a"` and `"b"`. A field whose name
+  contains a comma cannot be written as CSV, and `mongoexport` cannot name
+  it either; `WriteJSON` exports it.
+- **Without `Sort`, documents come in the order the server reads them, which is not specified and can change as documents are written. Call `Sort` when order matters, such as when comparing with a saved file.**
+
+### The exporter is tested against `mongoimport` and `mongoexport`
+
+- **Tests export a collection, load it with `mongoimport` and compare it
+  with the original, and compare the exporter's output with
+  `mongoexport`'s.** This adds tests only. The guide now says what CSV does
+  not keep when read back with `mongoimport`.
+
 ### Starts and shutdown that cope with an ended context
 
 - **`ReapRunningContainers` removes containers even if its context has ended,**

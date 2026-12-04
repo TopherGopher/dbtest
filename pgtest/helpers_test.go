@@ -23,6 +23,15 @@ func containerExists(t testing.TB, id string) bool {
 	return strings.TrimSpace(string(out)) != ""
 }
 
+// containerNamed asks the docker CLI whether a container of that name is
+// still there.
+func containerNamed(t testing.TB, name string) bool {
+	t.Helper()
+	out, err := exec.Command("docker", "ps", "-aq", "--filter", "name=^"+name+"$").Output()
+	require.NoError(t, err, "the docker CLI lists containers")
+	return strings.TrimSpace(string(out)) != ""
+}
+
 // databaseExists asks the server whether it has a database of that name.
 func databaseExists(t testing.TB, pool *pgxpool.Pool, name string) bool {
 	t.Helper()
@@ -40,6 +49,7 @@ func databaseExists(t testing.TB, pool *pgxpool.Pool, name string) bool {
 type recorder struct {
 	testing.TB
 	name     string
+	ctx      context.Context // answers Context, if it is set
 	cleanups []func()
 	logged   []string
 	failures []string
@@ -52,6 +62,13 @@ func (r *recorder) Name() string {
 		return r.TB.Name()
 	}
 	return r.name
+}
+
+func (r *recorder) Context() context.Context {
+	if r.ctx == nil {
+		return r.TB.Context()
+	}
+	return r.ctx
 }
 
 func (r *recorder) Cleanup(f func()) { r.cleanups = append(r.cleanups, f) }

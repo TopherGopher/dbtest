@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -160,6 +161,7 @@ func TestAttachRefusesAnEmptyURI(t *testing.T) {
 		_, err := pgtest.Attach(context.Background(), uri)
 
 		assert.ErrorIs(t, err, pgtest.ErrInvalidURI, "an unset DATABASE_URL (%q) is reported, not filled in from the environment", uri)
+		assert.ErrorIs(t, err, pgtest.ErrNotConnected, "and it matches ErrNotConnected, as mongotest.Attach's does")
 	}
 }
 
@@ -182,8 +184,42 @@ func TestAttachRefusesAURIItCannotRead(t *testing.T) {
 		_, err := pgtest.Attach(context.Background(), uri)
 
 		require.ErrorIs(t, err, pgtest.ErrInvalidURI, "a URI pgx cannot read is told apart from a server that cannot be reached")
+		assert.ErrorIs(t, err, pgtest.ErrNotConnected, "though it matches ErrNotConnected too, as mongotest.Attach's does")
 		assert.NotContains(t, err.Error(), "hunter", "and no part of the password is in the error, so it is safe to log")
 		assert.NotContains(t, err.Error(), "two", "not even the part pgx fails to mask")
+	}
+}
+
+func TestIntegrationStartNamesAPGVariableThatBreaksTheConnectionString(t *testing.T) {
+	cases := []struct {
+		name string
+		env  map[string]string
+	}{
+		{"unknown service", map[string]string{
+			"PGSERVICE":     "nosuch",
+			"PGSERVICEFILE": filepath.Join(t.TempDir(), "absent.conf"),
+		}},
+		{"unreadable timeout", map[string]string{"PGCONNECT_TIMEOUT": "abc"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// t.Setenv forbids t.Parallel, so these run one after the other.
+			t.Setenv("PGPASSWORD", "hunter2")
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			t.Cleanup(cancel)
+
+			name := fmt.Sprintf("pgtest-env-%d", time.Now().UnixNano())
+
+			_, err := pgtest.StartWithOptions(ctx, pgtest.DefaultOptions().WithName(name))
+
+			require.ErrorIs(t, err, pgtest.ErrInvalidEnvironment, "a bad PG* variable is reported as the environment's fault")
+			assert.NotErrorIs(t, err, pgtest.ErrInvalidURI, "and not as a URI the caller gave")
+			assert.NotContains(t, err.Error(), "hunter2", "no value is shown")
+			assert.False(t, containerNamed(t, name), "and the container is removed")
+		})
 	}
 }
 
