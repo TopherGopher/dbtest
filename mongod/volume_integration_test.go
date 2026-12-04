@@ -18,8 +18,11 @@ import (
 // container must leave the volume and shut mongod down cleanly, without a
 // warning, and a replica set must become primary again in a container with
 // a new hostname.
+//
+// Serial: Stop gives the daemon a second to report that mongod has exited,
+// and a daemon busy with other tests' containers can take longer, which logs
+// the warning this test forbids.
 func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
-	t.Parallel()
 	official := mongod.DefaultOptions().WithMongoImage(officialImage)
 	cases := []struct {
 		name string
