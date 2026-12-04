@@ -71,6 +71,24 @@ func TestEveryImageTheIntegrationTestsStartHasACopyOnGHCR(t *testing.T) {
 	}
 }
 
+// atlasLocalStarts holds one token, which the test starting Atlas Local has.
+var atlasLocalStarts = make(chan struct{}, 1)
+
+// startImage starts image with opts. Only one test at a time starts Atlas
+// Local: it runs several programs as it starts, so starts at once each take
+// far longer than one alone, and can pass the start timeout on a busy machine.
+func startImage(ctx context.Context, image mongod.MongoImage, opts mongod.Options) (*mongod.Container, error) {
+	if image.Repository == atlasLocalImage.Repository {
+		select {
+		case atlasLocalStarts <- struct{}{}:
+			defer func() { <-atlasLocalStarts }()
+		case <-ctx.Done():
+			return nil, fmt.Errorf("waiting for another test's Atlas Local start: %w", ctx.Err())
+		}
+	}
+	return mongod.StartWithOptions(ctx, opts.WithMongoImage(image))
+}
+
 // requireImage has the daemon fetch an image before a test needs it, the way
 // a caller would in TestMain, and returns the name the daemon has it under:
 // that of whichever registry provided it.
@@ -118,6 +136,7 @@ func containersLabelled(t testing.TB, key, value string) (ids []string, checked 
 }
 
 func TestIntegrationStartConnectAndStop(t *testing.T) {
+	t.Parallel()
 	key, value := runLabel(t)
 	ctx, cancel := context.WithTimeout(context.Background(), integrationTimeout)
 	t.Cleanup(cancel)
@@ -148,6 +167,7 @@ func TestIntegrationStartConnectAndStop(t *testing.T) {
 // The call the package is judged by: no options, no client, nothing to read
 // first.
 func TestIntegrationStartNeedsNoOptions(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), integrationTimeout)
 	t.Cleanup(cancel)
 
@@ -164,6 +184,7 @@ func TestIntegrationStartNeedsNoOptions(t *testing.T) {
 }
 
 func TestIntegrationMongodIsReallyServing(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 
@@ -175,6 +196,8 @@ func TestIntegrationMongodIsReallyServing(t *testing.T) {
 		"mongod answers the first command")
 }
 
+// Serial: closedPort frees the port before Start uses it, so a parallel test
+// could take it.
 func TestIntegrationWithPortPublishesExactlyThere(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
@@ -193,6 +216,7 @@ func TestIntegrationWithPortPublishesExactlyThere(t *testing.T) {
 }
 
 func TestIntegrationAReplicaSetAcceptsWritesWhenStartReturns(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 
@@ -208,6 +232,7 @@ func TestIntegrationAReplicaSetAcceptsWritesWhenStartReturns(t *testing.T) {
 // one start that initiates a set with it. The image is named by its version
 // alone, so a pull asks every registry, and requireImage fetches it on a first run.
 func TestIntegrationAReplicaSetIsInitiatedWithTheLegacyShell(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 	legacy := mongod.MustParseMongoImage("4.4")
@@ -226,6 +251,7 @@ func TestIntegrationAReplicaSetIsInitiatedWithTheLegacyShell(t *testing.T) {
 // from an exit code, so the code a real daemon gives a missing program has
 // to be one of those Start takes to mean it.
 func TestIntegrationAMissingProgramIsAnExitCodeAndNotAnError(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 
@@ -240,6 +266,7 @@ func TestIntegrationAMissingProgramIsAnExitCodeAndNotAnError(t *testing.T) {
 }
 
 func TestIntegrationAContainerNameInUseIsAConflict(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	name := "mongod-name-in-use-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithName(name)
@@ -257,12 +284,15 @@ func TestIntegrationAContainerNameInUseIsAConflict(t *testing.T) {
 }
 
 func TestIntegrationStartFailsWhenTheImageDoesNotExist(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 
-	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().
 		WithDocker(docker).
+		WithLogger(pullLog).
 		WithImage("mongo:this-tag-does-not-exist").
 		WithStartTimeout(30*time.Second))
+	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
 	var failed *mongod.StartError
 	require.ErrorAs(t, err, &failed, "a missing image fails at once")
@@ -274,13 +304,15 @@ func TestIntegrationStartFailsWhenTheImageDoesNotExist(t *testing.T) {
 // A flag mongod rejects is the commonest first failure. The error must carry
 // mongod's own reason.
 func TestIntegrationAFlagMongodRejectsIsReportedWithItsReason(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 
-	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().
 		WithDocker(docker).
 		WithLabel(key, value).
 		WithMongodArgs("--no-such-mongod-flag"))
+	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
 	var exited *mongod.ContainerExitedError
 	require.ErrorAs(t, err, &exited, "reported as an exit")
@@ -293,6 +325,7 @@ func TestIntegrationAFlagMongodRejectsIsReportedWithItsReason(t *testing.T) {
 // The well-known images are only worth having if they resolve to something
 // that really exists and really runs. These start each of them for real.
 func TestIntegrationWellKnownImagesStart(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		image mongod.MongoImage
@@ -309,11 +342,11 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 			key, value := runLabel(t)
 			requireImage(t, ctx, docker, tc.image)
 
-			opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(tc.image).WithLabel(key, value)
+			opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value)
 			if tc.replicaSet != "" {
 				opts = opts.WithReplicaSet(tc.replicaSet)
 			}
-			c, err := mongod.StartWithOptions(ctx, opts)
+			c, err := startImage(ctx, tc.image, opts)
 			require.NoError(t, err, "%s starts", tc.image)
 			t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -335,11 +368,12 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 // exists and why WithReplicaSet is refused for it. This is where that claim is
 // checked against the real image rather than taken on trust.
 func TestIntegrationAtlasLocalAlreadyRunsAReplicaSet(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 	requireImage(t, ctx, docker, atlasLocalImage)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithLabel(key, value))
+	c, err := startImage(ctx, atlasLocalImage, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value))
 	require.NoError(t, err, "mongod integration: Atlas Local must start with no flags at all")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -360,11 +394,12 @@ func TestIntegrationAtlasLocalAlreadyRunsAReplicaSet(t *testing.T) {
 // stops. A new connection for each command would fail only if it arrived
 // while no mongod was listening.
 func TestIntegrationAtlasLocalKeepsAnsweringOnceStartReturns(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 	requireImage(t, ctx, docker, atlasLocalImage)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithLabel(key, value))
+	c, err := startImage(ctx, atlasLocalImage, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value))
 	require.NoError(t, err, "Atlas Local starts")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(c.Host(), strconv.Itoa(c.Port())), 2*time.Second)
@@ -387,6 +422,7 @@ func TestIntegrationAtlasLocalKeepsAnsweringOnceStartReturns(t *testing.T) {
 // rather than configuring it. Validation refuses that combination; this proves
 // the refusal is warranted by showing what the container would otherwise do.
 func TestIntegrationAtlasLocalWouldDieIfGivenMongodFlags(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 	pulled := requireImage(t, ctx, docker, atlasLocalImage)
@@ -469,6 +505,7 @@ const anonymousListDatabases = `try { var r = db.getSiblingDB("admin").runComman
 // enforces them is the one running, because every image creates its user with
 // a first mongod that nothing outside the container can reach.
 func TestIntegrationWithAuthIsEnforced(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		image mongod.MongoImage
@@ -483,7 +520,7 @@ func TestIntegrationWithAuthIsEnforced(t *testing.T) {
 			key, value := runLabel(t)
 			requireImage(t, ctx, docker, tc.image)
 
-			c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(tc.image).WithAuth("admin", "p@ss/word").WithLabel(key, value))
+			c, err := startImage(ctx, tc.image, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithAuth("admin", "p@ss/word").WithLabel(key, value))
 			require.NoError(t, err, "mongod integration: %s must start with credentials", tc.image)
 			t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -503,6 +540,7 @@ func TestIntegrationWithAuthIsEnforced(t *testing.T) {
 // member came up, read its key, and serves the set; a refused anonymous
 // command proves it enforces the credentials.
 func TestIntegrationAReplicaSetWithAuthAcceptsWritesWhenStartReturns(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		image mongod.MongoImage
@@ -555,6 +593,7 @@ func machineAddress(t testing.TB) string {
 // publishes mongod on every interface, where the daemon's host is all that
 // stands between it and the network.
 func TestIntegrationAWidePublishIsNeverLeftOpen(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 

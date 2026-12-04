@@ -18,6 +18,10 @@ import (
 // container must leave the volume and shut mongod down cleanly, without a
 // warning, and a replica set must become primary again in a container with
 // a new hostname.
+//
+// Serial: Stop gives the daemon a second to report that mongod has exited,
+// and a daemon busy with this package's parallel tests can take longer,
+// which logs the warning this test forbids.
 func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
 	official := mongod.DefaultOptions().WithMongoImage(officialImage)
 	cases := []struct {
@@ -60,6 +64,7 @@ func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
 // start fails at once instead of waiting out the timeout, and the first
 // keeps serving its data.
 func TestIntegrationASecondContainerCannotUseAVolumeInUse(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithNamedVolume(testVolume(t))
 	first, err := mongod.StartWithOptions(ctx, opts)
@@ -80,10 +85,12 @@ func TestIntegrationASecondContainerCannotUseAVolumeInUse(t *testing.T) {
 // A volume keeps the root user of its first start, so a start with another
 // password fails, instead of the caller's first command.
 func TestIntegrationOtherCredentialsOnAKeptVolumeAreReported(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithNamedVolume(testVolume(t))
 	first, err := mongod.StartWithOptions(ctx, opts.WithAuth("admin", "first"))
 	require.NoError(t, err, "the first container starts and creates the root user")
+	t.Cleanup(func() { _ = first.Stop(context.Background()) })
 	require.NoError(t, first.Stop(ctx), "the first container is removed")
 
 	second, err := mongod.StartWithOptions(ctx, opts.WithAuth("admin", "second"))
