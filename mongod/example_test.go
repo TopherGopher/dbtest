@@ -126,8 +126,10 @@ func ExamplePullImage() {
 	}
 	defer c.Stop(context.Background())
 
-	fmt.Println(c.Image())
-	// Output: docker.io/library/mongo:6.0
+	// The registry that provided the image varies, since a pull asks the
+	// registries that have it in a random order.
+	fmt.Println(c.MongoImage().Version)
+	// Output: 6.0
 }
 
 // This is the body of a TestMain that pulls the image before any test

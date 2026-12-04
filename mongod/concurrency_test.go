@@ -32,7 +32,7 @@ func TestIntegrationContainersStartedTogetherAreEachTheirOwnServer(t *testing.T)
 	limitStarts(t, fanOutLimit)
 	key, value := runLabel(t)
 	requireImage(t, ctx, docker, mongod.ImageDockerHub)
-	opts := mongod.DefaultOptions().WithDocker(docker).WithLabel(key, value)
+	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value)
 
 	containers, errs := startTogether(ctx, opts, fanOut)
 	t.Cleanup(func() { stopTogether(context.Background(), containers) })

@@ -40,7 +40,7 @@ func pulled(m *dockermock.Mock) []string {
 	return refs
 }
 
-func TestARateLimitedPullComesFromTheMirror(t *testing.T) {
+func TestAPullInOrderGoesFromARefusingDockerHubToItsMirror(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
 	cases := map[string]struct {
 		image, hub, mirror string
@@ -62,49 +62,69 @@ func TestARateLimitedPullComesFromTheMirror(t *testing.T) {
 			missingImage(m)
 			refusedOnDockerHub(m, tc.refusal, nil)
 
-			err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage(tc.image))
+			err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage(tc.image).WithPullInOrder())
 
-			require.NoError(t, err, "a rate limit falls back to a mirror")
+			require.NoError(t, err, "the mirror serves the image Docker Hub refused")
 			assert.Equal(t, []string{tc.hub, tc.mirror}, pulled(m),
 				"Docker Hub once, then the mirror")
 		})
 	}
 }
 
-func TestARegistryFailureIsRetriedWhereItHappened(t *testing.T) {
+func TestEveryRegistryIsAskedAgainNextRound(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
 	m := pullMock(t)
 	missingImage(m)
-	failingThen(m, registryDown, 2)
+	failingThen(m, registryDown, 3)
 
-	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m))
+	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithPullInOrder())
 
-	require.NoError(t, err, "a registry that is briefly down is waited out")
-	assert.Equal(t, []string{"docker.io/library/mongo:8.0", "docker.io/library/mongo:8.0", "docker.io/library/mongo:8.0"}, pulled(m),
-		"a failure that passes is waited out at Docker Hub")
+	require.NoError(t, err, "registries that are briefly down are waited out")
+	assert.Equal(t, []string{"docker.io/library/mongo:8.0", "public.ecr.aws/docker/library/mongo:8.0",
+		"ghcr.io/tophergopher/dbtest/library/mongo:8.0", "docker.io/library/mongo:8.0"}, pulled(m),
+		"Docker Hub, its mirror and the copy on ghcr.io, then Docker Hub again in the next round")
 }
 
-func TestARememberedRateLimitGoesStraightToTheMirror(t *testing.T) {
+func TestPullsTakeARandomOrderUnlessAskedForTheFixedOne(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
-	mongod.SetRateLimitMemory(t, time.Hour)
+	mongod.SetPullShuffle(t, func(n int, swap func(i, j int)) {
+		for i, j := 0, n-1; i < j; i, j = i+1, j-1 {
+			swap(i, j) // every random order is the reverse of the fixed one
+		}
+	})
+	random := pullMock(t)
+	missingImage(random)
+	random.ImagePullFunc = func(context.Context, string) error { return nil }
+	inOrder := pullMock(t)
+	inOrder.HostFunc = func() string { return t.Name() + "/in order" }
+	missingImage(inOrder)
+	inOrder.ImagePullFunc = func(context.Context, string) error { return nil }
+
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(random)), "the random pull works")
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(inOrder).WithPullInOrder()), "the fixed pull works")
+
+	assert.Equal(t, []string{"ghcr.io/tophergopher/dbtest/library/mongo:8.0"}, pulled(random), "by default, the round's random order decides who is asked first")
+	assert.Equal(t, []string{"docker.io/library/mongo:8.0"}, pulled(inOrder), "with WithPullInOrder, Docker Hub is asked first")
+}
+
+func TestEveryPullAttemptIsLogged(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
 	m := pullMock(t)
 	missingImage(m)
 	rateLimitedOnDockerHub(m, nil)
-	opts := mongod.DefaultOptions().WithDocker(m)
-	require.NoError(t, mongod.PullImage(context.Background(), opts), "the first pull comes from the mirror")
+	logger := &levelLogger{}
 
-	err := mongod.PullImage(context.Background(), opts)
+	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithLogger(logger).WithPullInOrder())
 
-	require.NoError(t, err, "so does the next")
-	assert.Equal(t, 1, countOf(pulled(m), "docker.io/library/mongo:8.0"),
-		"without asking Docker Hub again while its limit is known to be spent")
+	require.NoError(t, err, "the mirror serves the image")
+	assert.NotEmpty(t, logger.about("info", "registry", "docker.io/library/mongo:8.0"), "the log records Docker Hub's refusal")
+	assert.NotEmpty(t, logger.about("info", "registry", "public.ecr.aws/docker/library/mongo:8.0"), "and the mirror's pull")
 }
 
 func TestAnImageWithNoMirrorIsNotMirrored(t *testing.T) {
 	for _, image := range []string{noMirrorImage, "registry.example.com/team/mongo:8.0"} {
 		t.Run(image, func(t *testing.T) {
 			mongod.SetPullWait(t, noWait)
-			mongod.SetRateLimitMemory(t, time.Hour)
 			m := pullMock(t)
 			missingImage(m)
 			m.ImagePullFunc = func(context.Context, string) error { return rateLimitedInTheStream }
@@ -118,9 +138,6 @@ func TestAnImageWithNoMirrorIsNotMirrored(t *testing.T) {
 			for _, ref := range refs {
 				assert.Equal(t, refs[0], ref, "only Docker Hub's images have a known mirror")
 			}
-			again := mongod.PullImage(context.Background(), opts)
-			assert.ErrorIs(t, again, dockerclient.ErrRateLimited, "a later pull is told the limit is spent")
-			assert.Len(t, pulled(m), len(refs), "without asking the registry again")
 		})
 	}
 }
@@ -138,12 +155,11 @@ func countOf(refs []string, ref string) int {
 
 func TestWhenEveryMirrorFailsTooEachFailureIsReported(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
-	mongod.SetRateLimitMemory(t, time.Hour)
 	m := pullMock(t)
 	missingImage(m)
 	mirrorErr := &dockerclient.StatusError{StatusCode: 404, Method: "POST", Path: "/images/create", Message: "manifest unknown"}
 	rateLimitedOnDockerHub(m, mirrorErr)
-	opts := mongod.DefaultOptions().WithDocker(m)
+	opts := mongod.DefaultOptions().WithDocker(m).WithPullInOrder()
 
 	err := mongod.PullImage(context.Background(), opts)
 
@@ -151,23 +167,18 @@ func TestWhenEveryMirrorFailsTooEachFailureIsReported(t *testing.T) {
 	var status *dockerclient.StatusError
 	require.ErrorAs(t, err, &status, "and a mirror's own failure is there to read")
 	assert.Equal(t, 404, status.StatusCode, "a mirror's failure, not Docker Hub's")
-	first := pulled(m)
-	require.Equal(t, []string{"docker.io/library/mongo:8.0", "public.ecr.aws/docker/library/mongo:8.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"},
-		first, "Docker Hub, then its mirror, then the copy on ghcr.io")
-
-	again := mongod.PullImage(context.Background(), opts)
-
-	assert.ErrorIs(t, again, dockerclient.ErrRateLimited, "a later pull is told the same")
-	assert.ErrorAs(t, again, &status, "including why the mirror failed")
-	assert.Equal(t, 0, countOf(pulled(m)[len(first):], "docker.io/library/mongo:8.0"), "without asking Docker Hub while its limit is remembered")
-	assert.Equal(t, 2, countOf(pulled(m), "public.ecr.aws/docker/library/mongo:8.0"), "but a mirror that lacked the image is asked again")
+	refs := pulled(m)
+	require.GreaterOrEqual(t, len(refs), 3, "the first round asks every registry")
+	assert.Equal(t, []string{"docker.io/library/mongo:8.0", "public.ecr.aws/docker/library/mongo:8.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"},
+		refs[:3], "Docker Hub, then its mirror, then the copy on ghcr.io")
+	assert.Equal(t, 1, countOf(refs, "public.ecr.aws/docker/library/mongo:8.0"), "a mirror without the image is not asked again")
 }
 
 func TestAContainerIsCreatedFromTheMirrorsImage(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
 	m, _ := readyMock(t)
-	t.Cleanup(mongod.ForgetSpentLimits)
 	m.HostFunc = t.Name
+	missingImage(m)
 	create := m.ContainerCreateFunc
 	m.ContainerCreateFunc = func(ctx context.Context, name string, cfg dockerclient.ContainerConfig) (string, []string, error) {
 		if strings.HasPrefix(cfg.Image, "docker.io/") {
@@ -177,7 +188,7 @@ func TestAContainerIsCreatedFromTheMirrorsImage(t *testing.T) {
 	}
 	rateLimitedOnDockerHub(m, nil)
 
-	c := mustStart(t, m, mongod.DefaultOptions())
+	c := mustStart(t, m, mongod.DefaultOptions().WithPullInOrder())
 
 	creates := m.CallsTo("ContainerCreate")
 	require.NotEmpty(t, creates, "a container is created")
@@ -202,15 +213,19 @@ func TestAMirrorsCopyOnTheDaemonIsNotPulledAgain(t *testing.T) {
 	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m))
 
 	require.NoError(t, err, "the image is on the daemon, under its mirror's name")
-	assert.Equal(t, []string{"docker.io/library/mongo:8.0"}, pulled(m),
-		"Docker Hub once, and the mirror's copy reused")
+	assert.Empty(t, pulled(m), "so no registry is asked")
 }
 
 func TestAStartUsesTheMirrorsCopyOnTheDaemon(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
 	m, _ := readyMock(t)
-	t.Cleanup(mongod.ForgetSpentLimits)
 	m.HostFunc = t.Name
+	m.ImageInspectFunc = func(_ context.Context, ref string) (dockerclient.ImageInspect, error) {
+		if strings.HasPrefix(ref, "docker.io/") {
+			return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
+		}
+		return dockerclient.ImageInspect{}, nil // an earlier run pulled the mirror's copy
+	}
 	create := m.ContainerCreateFunc
 	m.ContainerCreateFunc = func(ctx context.Context, name string, cfg dockerclient.ContainerConfig) (string, []string, error) {
 		if strings.HasPrefix(cfg.Image, "docker.io/") {
@@ -223,7 +238,7 @@ func TestAStartUsesTheMirrorsCopyOnTheDaemon(t *testing.T) {
 	c := mustStart(t, m, mongod.DefaultOptions())
 
 	assert.Equal(t, "public.ecr.aws/docker/library/mongo:8.0", c.Image(), "the copy an earlier run left is run, under the mirror's name")
-	assert.Equal(t, []string{"docker.io/library/mongo:8.0"}, pulled(m), "and only Docker Hub is asked")
+	assert.Empty(t, pulled(m), "and no registry is asked")
 }
 
 func TestCallersThatNeedARateLimitedImageShareOneMirrorPull(t *testing.T) {
@@ -237,7 +252,7 @@ func TestCallersThatNeedARateLimitedImageShareOneMirrorPull(t *testing.T) {
 		}
 		return hold(ctx, ref)
 	}
-	opts := mongod.DefaultOptions().WithDocker(m)
+	opts := mongod.DefaultOptions().WithDocker(m).WithPullInOrder()
 	const callers = 4
 	started := make(chan *mongod.Container, callers)
 	failed := make(chan error, callers)
@@ -281,11 +296,6 @@ func TestATimeoutDuringTheMirrorPullStillNamesTheRateLimit(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded, "the pull ran out of time")
 	assert.ErrorIs(t, err, dockerclient.ErrRateLimited, "the caller learns Docker Hub refused it")
 	assert.ErrorIs(t, err, registryDown, "and why its mirror was slow")
-
-	mongod.SetPullWait(t, noWait)
-	rateLimitedOnDockerHub(m, nil)
-	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m)), "once the mirror recovers, the pull works")
-	assert.Equal(t, 1, countOf(pulled(m), defaultImage), "without asking Docker Hub again while its refusal is remembered")
 }
 
 // A step after the pull reports the image the container runs, which is the
@@ -293,8 +303,8 @@ func TestATimeoutDuringTheMirrorPullStillNamesTheRateLimit(t *testing.T) {
 func TestAStepAfterAMirrorPullNamesTheMirrorsImage(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
 	m, _ := readyMock(t)
-	t.Cleanup(mongod.ForgetSpentLimits)
 	m.HostFunc = t.Name
+	missingImage(m)
 	create := m.ContainerCreateFunc
 	m.ContainerCreateFunc = func(ctx context.Context, name string, cfg dockerclient.ContainerConfig) (string, []string, error) {
 		if strings.HasPrefix(cfg.Image, "docker.io/") {
@@ -305,7 +315,7 @@ func TestAStepAfterAMirrorPullNamesTheMirrorsImage(t *testing.T) {
 	rateLimitedOnDockerHub(m, nil)
 	shell(m, dockerclient.ExecResult{ExitCode: 1, Stderr: "MongoServerError: not authorized"}, nil)
 
-	_, err := start(t, m, mongod.DefaultOptions().WithReplicaSet("rs0"))
+	_, err := start(t, m, mongod.DefaultOptions().WithReplicaSet("rs0").WithPullInOrder())
 
 	var failed *mongod.StartError
 	require.ErrorAs(t, err, &failed, "the initiation fails")
@@ -318,7 +328,6 @@ func TestAStepAfterAMirrorPullNamesTheMirrorsImage(t *testing.T) {
 func TestTheKeyFileIsMadeFromTheMirrorsImage(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
 	m, _ := authMock(t)
-	t.Cleanup(mongod.ForgetSpentLimits)
 	m.HostFunc = t.Name
 	create := m.ContainerCreateFunc
 	m.ContainerCreateFunc = func(ctx context.Context, name string, cfg dockerclient.ContainerConfig) (string, []string, error) {
@@ -347,16 +356,15 @@ func TestTheLogNamesTheMirrorAnImageCameFrom(t *testing.T) {
 	rateLimitedOnDockerHub(m, nil)
 	logger := &levelLogger{}
 
-	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithLogger(logger))
+	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithLogger(logger).WithPullInOrder())
 
 	require.NoError(t, err, "ECR serves the image")
-	assert.NotEmpty(t, logger.about("info", "mirror", "public.ecr.aws/docker/library/mongo:8.0"), "the log says which mirror")
+	assert.NotEmpty(t, logger.about("info", "pulled", "public.ecr.aws/docker/library/mongo:8.0"), "the log says which name the image is used under")
 }
 
 func TestWhenDockerHubAndItsMirrorRefuseTheCopyOnGHCRIsRun(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
 	m, _ := readyMock(t)
-	t.Cleanup(mongod.ForgetSpentLimits)
 	m.HostFunc = t.Name
 	missingImage(m)
 	create := m.ContainerCreateFunc
@@ -373,7 +381,7 @@ func TestWhenDockerHubAndItsMirrorRefuseTheCopyOnGHCRIsRun(t *testing.T) {
 		return rateLimitedInTheStream // Docker Hub and ECR Public
 	}
 
-	c := mustStart(t, m, mongod.DefaultOptions())
+	c := mustStart(t, m, mongod.DefaultOptions().WithPullInOrder())
 
 	const copied = "ghcr.io/tophergopher/dbtest/library/mongo:8.0"
 	assert.Equal(t, copied, c.Image(), "the container runs the copy")
@@ -381,20 +389,41 @@ func TestWhenDockerHubAndItsMirrorRefuseTheCopyOnGHCRIsRun(t *testing.T) {
 		"after Docker Hub, then its mirror")
 }
 
-func TestAnImageThatIsNotCopiedNeverAsksGHCR(t *testing.T) {
+func TestEveryCopiedImageIsLookedForOnGHCR(t *testing.T) {
 	mongod.SetPullWait(t, noWait)
 	m := pullMock(t)
 	missingImage(m)
-	rateLimitedOnDockerHub(m, rateLimitedInTheStream)
-
-	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("mongo:7.0"))
-
-	require.ErrorIs(t, err, dockerclient.ErrRateLimited, "Docker Hub and ECR Public refused")
-	refs := pulled(m)
-	for _, ref := range refs {
-		assert.False(t, strings.HasPrefix(ref, "ghcr.io/"), "mongo:7.0 has no copy, so ECR Public's limit is waited out instead")
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "ghcr.io/") {
+			return nil
+		}
+		return rateLimitedInTheStream // Docker Hub and ECR Public
 	}
-	assert.Equal(t, "public.ecr.aws/docker/library/mongo:7.0", refs[len(refs)-1], "the pull ends at ECR Public, its last registry")
+
+	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("4.4").WithPullInOrder())
+
+	require.NoError(t, err, "the copy on ghcr.io serves the image")
+	assert.Equal(t, []string{"docker.io/library/mongo:4.4", "public.ecr.aws/docker/library/mongo:4.4", "ghcr.io/tophergopher/dbtest/library/mongo:4.4"},
+		pulled(m), "ghcr.io is asked for mongo:4.4 too, after Docker Hub and its mirror")
+}
+
+func TestAnImageNamedOnItsMirrorIsPulledFromDockerHubAndGHCRToo(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "public.ecr.aws/") {
+			return rateLimitedInTheStream
+		}
+		return nil
+	}
+	opts := mongod.DefaultOptions().WithDocker(m).WithMongoImage(mongod.ImagePublicECR.WithVersion("4.4")).WithPullInOrder()
+
+	err := mongod.PullImage(context.Background(), opts)
+
+	require.NoError(t, err, "Docker Hub serves the image ECR Public refused")
+	assert.Equal(t, []string{"public.ecr.aws/docker/library/mongo:4.4", "docker.io/library/mongo:4.4"}, pulled(m),
+		"the registry the image names first, then Docker Hub, which has the same image")
 }
 
 func TestTheImagesVariableIsTheWholePullOrder(t *testing.T) {
@@ -423,7 +452,7 @@ func TestTheImagesVariableAppliesOnlyWhenNoOptionNamesAnImage(t *testing.T) {
 	m.ImagePullFunc = func(context.Context, string) error { return nil }
 	t.Setenv(mongod.EnvImages, "ghcr.io/tophergopher/dbtest/library/mongo:8.0")
 
-	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("7.0")), "the image pulls")
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("7.0").WithPullInOrder()), "the image pulls")
 
 	assert.Equal(t, []string{"docker.io/library/mongo:7.0"}, pulled(m), "an option naming a version decides the image")
 }

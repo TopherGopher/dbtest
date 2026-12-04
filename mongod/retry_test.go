@@ -2,7 +2,6 @@ package mongod_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -34,9 +33,8 @@ var (
 		Message: `unknown: failed to resolve reference "docker.io/library/mongo:8.0": unexpected status from HEAD request: 503 Service Unavailable`}
 )
 
-// noMirrorImage is on Docker Hub, but outside the namespaces a mirror
-// serves, so its rate limit is waited out and remembered rather than sent
-// to a mirror.
+// noMirrorImage is on Docker Hub, but in no repository a mirror or the copy
+// job serves, so Docker Hub is the only registry a pull of it asks.
 const noMirrorImage = "bitnami/mongodb:8.0"
 
 // failingThen makes m's pulls fail with err the given number of times, and
@@ -94,124 +92,10 @@ func TestAPullThatARetryCannotFixFailsAtOnce(t *testing.T) {
 			missingImage(m)
 			failingThen(m, failure, 2)
 
-			err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m))
+			err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage(noMirrorImage))
 
 			assert.ErrorIs(t, err, failure, "the failure is reported")
 			assert.Len(t, m.CallsTo("ImagePull"), 1, "without trying again, which would only fail the same way and cost time")
-		})
-	}
-}
-
-// A rate limit that outlasts every attempt is remembered, so a run of tests
-// does not wait out the attempts again in each test.
-func TestASpentRateLimitIsRememberedForAWhile(t *testing.T) {
-	mongod.SetPullWait(t, noWait)
-	mongod.SetRateLimitMemory(t, time.Hour)
-	m := pullMock(t)
-	missingImage(m)
-	m.ImagePullFunc = func(context.Context, string) error { return rateLimitedInTheStream }
-	opts := mongod.DefaultOptions().WithDocker(m).WithImage(noMirrorImage)
-
-	first := mongod.PullImage(context.Background(), opts)
-	require.ErrorIs(t, first, dockerclient.ErrRateLimited, "the caller can tell it was the rate limit")
-	attempts := len(m.CallsTo("ImagePull"))
-	require.Greater(t, attempts, 1, "it was tried more than once")
-
-	second := mongod.PullImage(context.Background(), opts)
-
-	assert.ErrorIs(t, second, dockerclient.ErrRateLimited, "a later pull of the same image is told the limit is spent")
-	assert.Len(t, m.CallsTo("ImagePull"), attempts, "without asking the registry again")
-}
-
-func TestASpentRateLimitIsTriedAgainOnceForgotten(t *testing.T) {
-	mongod.SetPullWait(t, noWait)
-	mongod.SetRateLimitMemory(t, 0)
-	m := pullMock(t)
-	missingImage(m)
-	limited := true
-	m.ImagePullFunc = func(context.Context, string) error {
-		if limited {
-			return rateLimitedInTheStream
-		}
-		return nil
-	}
-	opts := mongod.DefaultOptions().WithDocker(m).WithImage(noMirrorImage)
-	require.ErrorIs(t, mongod.PullImage(context.Background(), opts), dockerclient.ErrRateLimited, "the first pull uses up its attempts on the limit")
-	limited = false
-
-	assert.NoError(t, mongod.PullImage(context.Background(), opts), "once the limit is forgotten, the next pull asks the registry")
-}
-
-func TestASpentRateLimitIsKeptToItsDaemonAndImage(t *testing.T) {
-	mongod.SetPullWait(t, noWait)
-	mongod.SetRateLimitMemory(t, time.Hour)
-	// The default image is limited on Docker Hub and on its mirror, so
-	// the limit is spent for it and nowhere else.
-	limitedOnlyForTheDefault := func(_ context.Context, image string) error {
-		if strings.HasSuffix(image, "/mongo:8.0") {
-			return rateLimitedInTheStream
-		}
-		return nil
-	}
-	m := pullMock(t)
-	missingImage(m)
-	m.ImagePullFunc = limitedOnlyForTheDefault
-	require.ErrorIs(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m)), dockerclient.ErrRateLimited,
-		"the limit is spent for the default image on this daemon")
-	attempts := len(m.CallsTo("ImagePull"))
-
-	assert.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("7.0")),
-		"another image on the same daemon is still pulled")
-	assert.Len(t, m.CallsTo("ImagePull"), attempts+1, "with a pull of its own")
-
-	other := &dockermock.Mock{HostFunc: func() string { return t.Name() + "-other" }}
-	missingImage(other)
-	other.ImagePullFunc = func(context.Context, string) error { return nil }
-	assert.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(other)),
-		"the same image from another daemon is still pulled")
-	assert.Len(t, other.CallsTo("ImagePull"), 1, "with a pull of its own")
-}
-
-func TestARateLimitCutShortByTheCallerIsNotRemembered(t *testing.T) {
-	cases := map[string]struct {
-		opts   mongod.Options
-		cancel bool
-		want   error
-	}{
-		"by its pull timeout": {opts: mongod.DefaultOptions().WithPullTimeout(50 * time.Millisecond), want: context.DeadlineExceeded},
-		"by its context":      {opts: mongod.DefaultOptions(), cancel: true, want: context.Canceled},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			// The caller's time runs out while the pull waits to try again.
-			ended := make(chan struct{})
-			mongod.SetPullWait(t, func(pullCtx context.Context, _ time.Duration) error {
-				if tc.cancel {
-					cancel()
-				}
-				defer close(ended)
-				return waitForever(pullCtx, 0)
-			})
-			mongod.SetRateLimitMemory(t, time.Hour)
-			m := pullMock(t)
-			missingImage(m)
-			limited := true
-			m.ImagePullFunc = func(context.Context, string) error {
-				if limited {
-					return rateLimitedInTheStream
-				}
-				return nil
-			}
-			require.ErrorIs(t, receive(t, pullInBackground(ctx, tc.opts.WithDocker(m).WithImage(noMirrorImage))), tc.want, "the caller stops waiting")
-			// The pull it left ends on its own goroutine, just after its wait.
-			<-ended
-			time.Sleep(50 * time.Millisecond)
-			limited = false
-
-			assert.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage(noMirrorImage)),
-				"a pull cut short is not remembered, so the next pull asks the registry")
 		})
 	}
 }
@@ -222,8 +106,8 @@ func TestRetryingStopsWhenTheTimeRunsOut(t *testing.T) {
 		cancel bool
 		want   error
 	}{
-		"the pull timeout ends": {opts: mongod.DefaultOptions().WithPullTimeout(50 * time.Millisecond), want: context.DeadlineExceeded},
-		"the context ends":      {opts: mongod.DefaultOptions(), cancel: true, want: context.Canceled},
+		"the pull timeout ends": {opts: mongod.DefaultOptions().WithImage(noMirrorImage).WithPullTimeout(50 * time.Millisecond), want: context.DeadlineExceeded},
+		"the context ends":      {opts: mongod.DefaultOptions().WithImage(noMirrorImage), cancel: true, want: context.Canceled},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

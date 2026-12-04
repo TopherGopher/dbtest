@@ -23,7 +23,6 @@ var rateLimited = &dockerclient.PullError{Ref: "docker.io/library/postgres:18",
 func pullMock(t testing.TB) *dockermock.Mock {
 	t.Helper()
 	t.Setenv(postgres.EnvImages, "") // CI sets it for the integration tests
-	t.Cleanup(pull.ForgetSpentLimits)
 	m, _ := readyMock(t)
 	m.HostFunc = t.Name
 	m.ImageInspectFunc = func(context.Context, string) (dockerclient.ImageInspect, error) {
@@ -51,13 +50,61 @@ func TestARateLimitedImageComesFromTheMirror(t *testing.T) {
 		return nil
 	}
 
-	c, err := start(t, m, postgres.DefaultOptions())
+	c, err := start(t, m, postgres.DefaultOptions().WithPullInOrder())
 
-	require.NoError(t, err, "a rate limit falls back to the mirror")
+	require.NoError(t, err, "the mirror serves the image Docker Hub refused")
 	const mirror = "public.ecr.aws/docker/library/postgres:18"
 	_, request := lastCreate(t, m)
 	assert.Equal(t, mirror, request.Image, "the container is created from the mirror's copy")
 	assert.Equal(t, mirror, c.Image(), "and reports it")
+}
+
+// Each attempt is logged, and WithPullInOrder asks Docker Hub, its mirror
+// and ghcr.io in that order.
+func TestEveryPullAttemptIsLoggedInTheOrderAskedFor(t *testing.T) {
+	m := pullMock(t)
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "ghcr.io/") {
+			return nil
+		}
+		return rateLimited
+	}
+	logger := &levelLogger{}
+
+	err := postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(m).WithLogger(logger).WithPullInOrder())
+
+	require.NoError(t, err, "the copy on ghcr.io serves the image")
+	for _, ref := range []string{"docker.io/library/postgres:18", "public.ecr.aws/docker/library/postgres:18", "ghcr.io/tophergopher/dbtest/library/postgres:18"} {
+		assert.NotEmpty(t, logger.about("info", "registry", ref), "the log records the attempt at %s", ref)
+	}
+	var asked []string
+	for _, call := range m.CallsTo("ImagePull") {
+		asked = append(asked, call.Args[0].(string))
+	}
+	assert.Equal(t, []string{"docker.io/library/postgres:18", "public.ecr.aws/docker/library/postgres:18", "ghcr.io/tophergopher/dbtest/library/postgres:18"},
+		asked, "in the fixed order")
+}
+
+// A pull takes a random order by default, and the fixed one with
+// WithPullInOrder.
+func TestAPullTakesARandomOrderUnlessAskedForTheFixedOne(t *testing.T) {
+	postgres.SetPullShuffle(t, func(n int, swap func(i, j int)) {
+		for i, j := 0, n-1; i < j; i, j = i+1, j-1 {
+			swap(i, j) // every random order is the reverse of the fixed one
+		}
+	})
+	succeed := func(context.Context, string) error { return nil }
+	random := pullMock(t)
+	random.ImagePullFunc = succeed
+	inOrder := pullMock(t)
+	inOrder.HostFunc = func() string { return t.Name() + "/in order" }
+	inOrder.ImagePullFunc = succeed
+
+	require.NoError(t, postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(random)), "the random pull works")
+	require.NoError(t, postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(inOrder).WithPullInOrder()), "the fixed pull works")
+
+	assert.Equal(t, "ghcr.io/tophergopher/dbtest/library/postgres:18", random.CallsTo("ImagePull")[0].Args[0], "by default, the round's order decides who is asked first")
+	assert.Equal(t, "docker.io/library/postgres:18", inOrder.CallsTo("ImagePull")[0].Args[0], "with WithPullInOrder, Docker Hub is asked first")
 }
 
 // When Docker Hub and ECR Public both refuse, the container runs the copy
@@ -135,7 +182,7 @@ func lastCreate(t testing.TB, m *dockermock.Mock) (string, dockerclient.Containe
 }
 
 func TestTheDefaultImageHasACopyOnGHCR(t *testing.T) {
-	_, ok := pull.Copies(postgres.DefaultImage)
+	_, ok := pull.Copies.Name(postgres.DefaultImage)
 	assert.True(t, ok, "a pull of the default image falls back to its copy, so the copy job must make it")
 }
 

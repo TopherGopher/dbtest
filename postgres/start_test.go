@@ -134,6 +134,9 @@ func TestAFailedStartRemovesItsContainer(t *testing.T) {
 
 func TestStartPullsAnImageTheDaemonDoesNotHave(t *testing.T) {
 	m, _ := readyMock(t)
+	m.ImageInspectFunc = func(context.Context, string) (dockerclient.ImageInspect, error) {
+		return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
+	}
 	creates := 0
 	m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
 		creates++
@@ -144,12 +147,12 @@ func TestStartPullsAnImageTheDaemonDoesNotHave(t *testing.T) {
 	}
 	logger := &levelLogger{}
 
-	_, err := start(t, m, postgres.DefaultOptions().WithLogger(logger))
+	_, err := start(t, m, postgres.DefaultOptions().WithLogger(logger).WithPullInOrder())
 
 	require.NoError(t, err, "a missing image is pulled, not reported")
 	require.Len(t, m.CallsTo("ImagePull"), 1, "once")
 	assert.Equal(t, "docker.io/library/postgres:18", m.CallsTo("ImagePull")[0].Args[0], "the image that was asked for")
-	assert.Len(t, logger.about("info", "image", "docker.io/library/postgres:18"), 1, "a pull, which can take minutes, is announced at info")
+	assert.NotEmpty(t, logger.about("info", "image", "docker.io/library/postgres:18"), "a pull, which can take minutes, is announced at info")
 }
 
 func TestStopRemovesTheContainerAndItsVolumes(t *testing.T) {

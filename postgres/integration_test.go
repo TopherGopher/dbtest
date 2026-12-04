@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -26,6 +27,12 @@ import (
 // integrationTimeout is generous on purpose: the first run may be pulling
 // the image, and a slow storage driver slows every start.
 const integrationTimeout = 5 * time.Minute
+
+// pullLog shows each pull attempt in the test output, so a CI run that pulls
+// slowly or fails says which registries were asked and what they answered.
+// It writes to stderr rather than to a test's log, because a container keeps
+// its logger and can still write once its test has ended, when it is reaped.
+var pullLog = slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 // liveDocker returns a client for the real daemon, or fails with guidance.
 // It puts back the DBTEST_HOST_IP the runner set, which TestMain pinned to
@@ -122,7 +129,7 @@ func TestIntegrationStartNeedsNoOptions(t *testing.T) {
 
 func TestIntegrationEachStartGetsAnEmptyDatabase(t *testing.T) {
 	docker, ctx := liveDocker(t)
-	opts := postgres.DefaultOptions().WithDocker(docker)
+	opts := postgres.DefaultOptions().WithDocker(docker).WithLogger(pullLog)
 
 	first, err := postgres.StartWithOptions(ctx, opts)
 	require.NoError(t, err, "the first container starts")
@@ -142,7 +149,7 @@ func TestIntegrationEachStartGetsAnEmptyDatabase(t *testing.T) {
 func TestIntegrationStopAndReapLeaveNothingBehind(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	opts := postgres.DefaultOptions().WithDocker(docker).WithLabel(key, value)
+	opts := postgres.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value)
 
 	stopped, err := postgres.StartWithOptions(ctx, opts)
 	require.NoError(t, err, "a container starts")

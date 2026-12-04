@@ -93,6 +93,7 @@ type Options struct {
 	mongodArgs   []string
 	startTimeout time.Duration
 	pullTimeout  time.Duration
+	pullInOrder  bool
 	labels       map[string]string
 	logger       dockerclient.Logger
 	docker       dockerclient.Client
@@ -278,6 +279,16 @@ func (o Options) WithPullTimeout(d time.Duration) Options {
 	return o
 }
 
+// WithPullInOrder makes a pull of a missing image ask its registries in a
+// fixed order every round: the registry the image names first, then Docker
+// Hub, its mirror and ghcr.io. By default each round takes a new random
+// order. A call that joins a pull another call started uses that call's
+// order.
+func (o Options) WithPullInOrder() Options {
+	o.pullInOrder = true
+	return o
+}
+
 // WithLabel adds a label to the container.
 func (o Options) WithLabel(key, value string) Options {
 	labels := make(map[string]string, len(o.labels)+1)
@@ -312,9 +323,9 @@ func (o Options) Format(f fmt.State, _ rune) {
 		password = redactedPassword
 	}
 	fmt.Fprintf(f, "mongod.Options{image: %q, name: %q, port: %d, hostIP: %q, replicaSet: %q, username: %q, password: %q, "+
-		"noAuth: %t, tls: %t, volume: %q, mongodArgs: %q, startTimeout: %s, pullTimeout: %s, labels: %v}",
+		"noAuth: %t, tls: %t, volume: %q, mongodArgs: %q, startTimeout: %s, pullTimeout: %s, pullInOrder: %t, labels: %v}",
 		o.image.WithVersion(o.version).Reference(), o.name, o.port, o.hostIP, o.replicaSet, o.username, password,
-		o.noAuth, o.tls, o.volume, o.mongodArgs, o.startTimeout, o.pullTimeout, o.labels)
+		o.noAuth, o.tls, o.volume, o.mongodArgs, o.startTimeout, o.pullTimeout, o.pullInOrder, o.labels)
 }
 
 // refused remembers the first value a With method could not accept.
