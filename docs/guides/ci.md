@@ -69,7 +69,43 @@ The trade-off is isolation: every test shares one server. Give each test its
 own database name and drop it in cleanup, as shown in
 [Starting a server](test-connection.md#a-server-you-already-run).
 
-To choose at run time:
+For PostgreSQL, run it as a service and pass its URI to `pgtest.Attach`:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -race -count=1 ./...
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+```
+
+The tests pass `os.Getenv("DATABASE_URL")` to `pgtest.Attach`, as in
+[A server you already run](../reference/pgtest.md#a-server-you-already-run).
+`DATABASE_URL` is a name of your choosing. Each test should take a database of its own with `DatabaseFor`, which is
+dropped when the test ends. `DatabaseFor` needs a role with the `CREATEDB`
+privilege and PostgreSQL 13 or later. The image's `postgres` user is a
+superuser, so it has the privilege; a role you create yourself needs
+`ALTER ROLE <role> CREATEDB`.
+
+To choose a MongoDB server at run time:
 
 ```go
 --8<-- "mongotest/guides_test.go:ci-helper"
