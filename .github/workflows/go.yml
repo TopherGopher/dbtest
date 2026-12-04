@@ -317,13 +317,17 @@ jobs:
     # DBTEST_HELPER_COVERDIR makes the tests build the helpers with coverage
     # and write it to that directory. Only the root module's tests start the
     # helpers.
+    #
+    # -parallel 2 lets two of a package's parallel tests run at once. With
+    # the default, one for each of the runner's four CPUs, the containers the
+    # mongod package's tests start slowed each other until some tests failed.
     - name: Test the root module
       if: matrix.module == 'root'
       env:
         DBTEST_HELPER_COVERDIR: ${{ runner.temp }}/helper-coverage
       run: |
         mkdir -p "$DBTEST_HELPER_COVERDIR"
-        go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
+        go test -v -race -shuffle=on -parallel 2 -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     # Adds the helpers' coverage to coverage.out. The counts for each code
     # block are summed, so code that only a helper runs is reported as
