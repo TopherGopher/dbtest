@@ -5,74 +5,98 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/tophergopher/dbtest/dockerclient"
 )
 
-// A Mirror returns another registry's name for an image, if it has one. A
-// pull that the image's own registry cannot serve tries each mirror's name in
-// turn.
-type Mirror func(ref string) (string, bool)
+// A Mirror serves Docker Hub's images under another registry's name: the
+// same image, with the same digest, at the same path and tag.
+type Mirror struct {
+	// Prefix is where the mirror keeps Docker Hub's paths, such as
+	// "public.ecr.aws/docker".
+	Prefix string
+	// Namespace is the Docker Hub namespace it serves, such as "library".
+	Namespace string
+	// Paths, when set, are the only images it serves, by Docker Hub path and
+	// tag, such as "library/mongo:8.0", and Namespace is not used.
+	Paths []string
+}
 
 // OfficialImages finds Docker Hub's official images, such as mongo, on
 // Amazon ECR Public, where Docker and AWS publish the same images.
 var OfficialImages = HubMirror("library", "public.ecr.aws/docker")
 
-// CopiedImages are the Docker Hub paths of the default images that the Copy
-// images workflow copies to this project's packages on ghcr.io. The list in
-// .github/scripts/copy-images.sh must match it, and a test checks that.
+// CopiedImages are the Docker Hub paths of the images that the Copy images
+// workflow copies to this project's packages on ghcr.io: every image the
+// packages pull by default, and every image this repository's tests pull.
+// The matrix in .github/workflows/copy-images.yml must match it, and a test
+// checks that.
 var CopiedImages = []string{
 	"library/mongo:8.0",
+	"library/mongo:8",
+	"library/mongo:7.0",
+	"library/mongo:6.0",
+	"library/mongo:4.4",
 	"mongodb/mongodb-community-server:8.0-ubi9",
 	"mongodb/mongodb-atlas-local:8.0",
 	"mongodb/mongodb-enterprise-server:8.0-ubi9",
 	"library/postgres:18",
+	"library/postgres:17",
 }
 
 // CopiesRegistry is where the Copy images workflow keeps the copies. The
 // workflow must name the same place, and a test checks that.
 const CopiesRegistry = "ghcr.io/tophergopher/dbtest"
 
-// Copies maps a default image to its copy on ghcr.io, which a pull tries
-// last. Other images have no copy, so a pull keeps retrying at their last
-// registry until the timeout.
-func Copies(ref string) (string, bool) {
+// Copies is ghcr.io, for exactly the images the Copy images workflow copies.
+// Any other tag there could only have been put there by someone else, so it
+// is never asked for.
+var Copies = Mirror{Prefix: CopiesRegistry, Paths: CopiedImages}
+
+// HubMirror returns a Mirror for one Docker Hub namespace, which the mirror
+// serves under prefix: HubMirror("mongodb", "quay.io") finds
+// docker.io/mongodb/x:1 at quay.io/mongodb/x:1.
+func HubMirror(namespace, prefix string) Mirror {
+	return Mirror{Prefix: prefix, Namespace: namespace}
+}
+
+// Name returns the mirror's name for an image on Docker Hub, if it serves
+// it. The tag or digest is kept, so a pull by digest gets exactly that
+// content from the mirror, or fails.
+func (m Mirror) Name(ref string) (string, bool) {
 	path, ok := dockerHubPath(ref)
-	if !ok || !slices.Contains(CopiedImages, path) {
+	if !ok || !m.serves(path) {
 		return "", false
 	}
-	return CopiesRegistry + "/" + path, true
+	return m.Prefix + "/" + path, true
+}
+
+// path returns the Docker Hub path of one of the mirror's names, with the
+// tag it implies, so "public.ecr.aws/docker/library/mongo" is
+// "library/mongo:latest".
+func (m Mirror) path(ref string) (string, bool) {
+	parsed, err := dockerclient.ParseImageRef(ref)
+	if err != nil {
+		return "", false
+	}
+	rest, ok := strings.CutPrefix(parsed.Name, m.Prefix+"/")
+	if !ok {
+		return "", false
+	}
+	path := rest + versionSuffix(parsed)
+	return path, m.serves(path)
+}
+
+// serves reports whether the mirror has the image at path on Docker Hub.
+func (m Mirror) serves(path string) bool {
+	if len(m.Paths) > 0 {
+		return slices.Contains(m.Paths, path)
+	}
+	return strings.HasPrefix(path, m.Namespace+"/")
 }
 
 // dockerHubNames are the registry names that mean Docker Hub.
 var dockerHubNames = []string{"docker.io", "index.docker.io", "registry-1.docker.io"}
-
-// HubMirror returns a Mirror for one Docker Hub namespace, which the mirror
-// serves under prefix: HubMirror("mongodb", "quay.io") finds
-// docker.io/mongodb/x:1 at quay.io/mongodb/x:1. The tag or digest is kept,
-// so a pull by digest gets exactly that content from the mirror, or fails.
-func HubMirror(namespace, prefix string) Mirror {
-	return func(ref string) (string, bool) {
-		path, ok := dockerHubPath(ref)
-		if !ok || !strings.HasPrefix(path, namespace+"/") {
-			return "", false
-		}
-		return prefix + "/" + path, true
-	}
-}
-
-// sources returns where an image can be pulled from, in the order to try:
-// the image itself, then each mirror's name for it.
-func sources(image string, mirrors ...Mirror) []string {
-	list := []string{image}
-	for _, mirror := range mirrors {
-		if name, ok := mirror(image); ok {
-			list = append(list, name)
-		}
-	}
-	return list
-}
 
 // dockerHubPath returns ref's repository path, tag and digest, if ref names
 // an image on Docker Hub. Docker Hub's short forms are spelled out, so
@@ -120,10 +144,10 @@ func versionSuffix(ref dockerclient.ImageRef) string {
 	return suffix
 }
 
-// SourcesError is a pull that failed at every source it tried: the image
-// itself and its mirrors, in that order. errors.Is checks each failure, so
-// it matches dockerclient.ErrRateLimited if any source was refused by a rate
-// limit.
+// SourcesError is a pull that failed at every registry it tried, with each
+// registry's latest failure, in the fixed order. errors.Is checks each
+// failure, so it matches dockerclient.ErrRateLimited if any registry was
+// refused by a rate limit.
 type SourcesError struct {
 	Image    string          // the reference asked for
 	Failures []SourceFailure // one for each source tried, in order
@@ -167,10 +191,6 @@ func failedAt(image string, failures []SourceFailure) error {
 // leaves out the advice the client adds, because that advice is about the
 // image asked for, not the source that failed.
 func daemonMessage(err error) string {
-	var spent *spentLimitError
-	if errors.As(err, &spent) {
-		return daemonMessage(spent.err) + ", so it is not asked again until " + spent.until.Format(time.TimeOnly)
-	}
 	var pull *dockerclient.PullError
 	if errors.As(err, &pull) {
 		return pull.Message

@@ -160,7 +160,8 @@ type pullTimeoutError struct {
 }
 
 func (e *pullTimeoutError) Error() string {
-	msg := e.err.Error() + ". Allow longer with WithPullTimeout or " + EnvPullTimeout + ", and run go test with a -timeout above it"
+	msg := e.err.Error() + ". " + pullTimeoutAdvice(e.err) + " with WithPullTimeout or " + EnvPullTimeout +
+		", and run go test with a -timeout above it"
 	if e.inStart {
 		msg += ", or fetch the image first with PullImage"
 	}
@@ -168,6 +169,15 @@ func (e *pullTimeoutError) Error() string {
 }
 
 func (e *pullTimeoutError) Unwrap() error { return e.err }
+
+// pullTimeoutAdvice starts the advice for a pull that ran out of time. A
+// rate limit is outlasted more surely by logging in than by waiting longer.
+func pullTimeoutAdvice(err error) string {
+	if errors.Is(err, dockerclient.ErrRateLimited) {
+		return "A registry's rate limit refused it. Log in with docker login and pull the image with the Docker CLI, or allow longer"
+	}
+	return "Allow longer"
+}
 
 // notReadyAdvice says what to do when the start timeout passed, given the
 // last failure the start saw and whether other starts filled the limit on

@@ -23,22 +23,43 @@ what to do if it affects you.
   `Conformance` and `Benchmarks`. A factory that takes `*testing.T` or
   `*testing.B` no longer compiles: change its parameter to `testing.TB`.
 
-### Pulls retry for longer at the last registry
+### Pulls ask every registry, in a random order, until the image arrives
 
-A pull tries Docker Hub first, then a mirror such as ECR Public. When every
-registry refuses, a test now waits up to nine minutes for the pull, not about
-two.
+The same image is on Docker Hub, on a mirror (Amazon ECR Public for official
+images such as `mongo` and `postgres`, quay.io for `mongodb/` images), and as
+a copy on ghcr.io. A pull used to try Docker Hub first and fall back to the
+others. Now it treats them as equals.
 
-- **A pull now keeps retrying at the last registry it tries until its pull
-  timeout ends.** Before, it gave up there after about a minute. This waits
-  out a rate limit that takes minutes to clear, such as ECR Public's "Data
-  limit exceeded" for clients that are not logged in. The wait between
-  attempts is still random, and grows each time, up to two minutes. A pull
-  the last registry keeps refusing ends as a timeout error, which matches
-  both `context.DeadlineExceeded` and the refusal, such as
-  `dockerclient.ErrRateLimited`.
-- **A pull still moves on from any registry but the last after about a
-  minute,** so it reaches the mirror promptly when Docker Hub is down.
+- **A pull asks each registry once, in a random order, then again in a new
+  order, until one provides the image or its pull timeout ends.** Each wait
+  between rounds is random, under a limit that starts at two seconds and
+  doubles each round, up to two minutes. A pull stops early only when the
+  Docker daemon cannot be reached or no registry has the image. A registry
+  that does not have the image, or refuses it for good, such as a private
+  one, is not asked again in that pull.
+- **`WithPullInOrder()` asks them in a fixed order every round,** in
+  `mongod` and `postgres`: the registry the image names, then Docker Hub, its
+  mirror and ghcr.io. For an image named on Docker Hub, as the defaults are,
+  Docker Hub is then always asked first.
+- **An image named on ECR Public, quay.io or ghcr.io is pulled from every one
+  of them too,** since they serve the same image. Before, it was pulled from
+  the registry it names alone. An image on any other registry, such as your
+  own, is still pulled from there alone, as is each entry of
+  `MONGOTEST_IMAGES` or `DBTEST_POSTGRES_IMAGES`. To pull from one registry
+  only, make it the only entry of that variable, or name an image on your own
+  registry.
+- **A rate limit's refusal is no longer remembered between pulls.** Before, a
+  registry whose rate limit refused a pull was skipped for five minutes. Now
+  every pull asks again.
+- **Before asking any registry, a pull checks whether the daemon already has
+  the image under any of its names,** so a copy an earlier run pulled under a
+  mirror's name is used without pulling.
+- **Each attempt goes to the logger set with `WithLogger`:** the image, the
+  registry, the round, and what happened. So does the start of a pull, and a
+  call that joins a pull already under way.
+- **A pull that every registry keeps refusing ends at its pull timeout** as
+  a timeout error, which matches both `context.DeadlineExceeded` and the
+  refusals, such as `dockerclient.ErrRateLimited`.
 - **`mongod.DefaultPullTimeout` and `postgres.DefaultPullTimeout` are now
   nine minutes, down from ten,** so that a pull that keeps failing returns
   its error before `go test`'s default `-timeout` of ten minutes ends the
@@ -57,23 +78,26 @@ two.
 ### The pull order can come from the environment
 
 - **`MONGOTEST_IMAGES` and `DBTEST_POSTGRES_IMAGES` name the same image on
-  several registries,** comma-separated, in the order a pull tries them, such
-  as `ghcr.io/tophergopher/dbtest/library/mongo:8.0,docker.io/library/mongo:8.0`.
+  several registries,** comma-separated, in the order a pull tries them every
+  round, such as
+  `ghcr.io/tophergopher/dbtest/library/mongo:8.0,docker.io/library/mongo:8.0`.
   Nothing else is tried, not even a mirror or a copy on ghcr.io, and a
   missing image at one entry moves on to the next. They are read only when no
   option names an image; for mongod, that includes a version. Setting one
   alongside `MONGOTEST_IMAGE` or `DBTEST_POSTGRES_IMAGE` is refused with an
   error that matches `dockerclient.ErrInvalidArgument`.
 
-### Default images fall back to copies on ghcr.io
+### Every image this project uses has a copy on ghcr.io
 
-- **A pull of a default image now tries its copy on ghcr.io last,** after
-  Docker Hub and its mirror. Each copy keeps its Docker Hub path and digest:
-  `library/mongo:8.0` becomes `ghcr.io/tophergopher/dbtest/library/mongo:8.0`.
-  `Image()` then returns the ghcr.io name. Only the default images, at their
-  default tags, have a copy: mongod's four default images and postgres's
-  `postgres:18`. To keep pulls off ghcr.io, pin the image by digest or name an
-  image on your own registry.
+- **ghcr.io holds a copy of every image the packages pull by default or this
+  project's tests use,** such as `mongo:4.4`, `mongo:7.0` and
+  `postgres:17`. Each copy keeps its Docker Hub path and digest:
+  `library/mongo:8.0` becomes
+  `ghcr.io/tophergopher/dbtest/library/mongo:8.0`. A pull asks ghcr.io only
+  for those images. `Image()` returns the ghcr.io name when ghcr.io provided
+  the image. When a moving tag such as `mongo:8.0` gets a new build, its copy
+  can lag Docker Hub by half a day or more, since the copy job runs twice a
+  day.
 
 ## v0.4.0
 

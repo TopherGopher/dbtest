@@ -212,18 +212,16 @@ func (c *Container) pullFor(cfg config, docker dockerclient.Client) func(context
 	}
 }
 
-// pullFrom pulls from [EnvImages]'s entries when it gave the image, and
-// otherwise from the image's registry, its mirror and its copy.
+// pullFrom pulls from [EnvImages]'s entries, in order, when it gave the
+// image, and otherwise from Docker Hub, the image's mirror and its copy.
 func pullFrom(ctx context.Context, docker dockerclient.Client, cfg config) (string, error) {
-	if len(cfg.sources) > 0 {
-		return pull.SharedList(ctx, docker, cfg.sources, cfg.pullTimeout)
-	}
-	return pull.Shared(ctx, docker, cfg.image, cfg.pullTimeout, pull.OfficialImages, pull.Copies)
+	return pull.Shared(ctx, docker, pull.Request{Image: cfg.image, List: cfg.sources,
+		Mirrors: []pull.Mirror{pull.OfficialImages, pull.Copies},
+		InOrder: cfg.pullInOrder, Timeout: cfg.pullTimeout, Logger: cfg.logger})
 }
 
-// pullImage pulls the configured image through the shared pulls, trying
-// Amazon ECR Public for an official image Docker Hub cannot serve, and
-// returns the reference it was pulled as. inStart says the pull is part of
+// pullImage pulls the configured image through the shared pulls, from every
+// registry that has it, and returns the reference it was pulled as. inStart says the pull is part of
 // a start, which decides what a timed-out pull advises.
 func pullImage(ctx context.Context, docker dockerclient.Client, cfg config, inStart bool) (string, error) {
 	ref, err := pullFrom(ctx, docker, cfg)

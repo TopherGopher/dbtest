@@ -40,11 +40,15 @@
 //	DBTEST_PULL_TIMEOUT             how long a pull may take, such as "25m"
 //	DBTEST_HOST_IP                  the address the tests reach containers at
 //
-// A start pulls an image the daemon does not have. When Docker Hub cannot
-// serve an official image, because of its rate limit or an outage, the pull
-// tries the mirror on Amazon ECR Public. For the default image it then tries
-// a copy on ghcr.io. To keep pulls off ghcr.io, pin the image by digest or
-// name an image on your own registry. Call [PullImage] in TestMain, so the
+// A start pulls an image the daemon does not have. An official image is on
+// Docker Hub, on its mirror on Amazon ECR Public, and, for every image the
+// packages pull by default or this project's tests use, as a copy on
+// ghcr.io. A pull asks each of them once,
+// in a random order, then again in a new order, until one provides the image
+// or the pull timeout ends. [Options.WithPullInOrder] asks them in a fixed
+// order instead. An image named on any other registry, or each entry of
+// DBTEST_POSTGRES_IMAGES, is pulled from there alone. [Options.WithLogger]
+// gets a record of every attempt. Call [PullImage] in TestMain, so the
 // download happens before any test starts.
 //
 // # Cleaning up

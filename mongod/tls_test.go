@@ -381,7 +381,7 @@ func TestIntegrationWithTLS(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			docker, ctx := liveDocker(t)
 			key, value := runLabel(t)
-			c, err := mongod.StartWithOptions(ctx, opts.WithDocker(docker).WithLabel(key, value))
+			c, err := mongod.StartWithOptions(ctx, opts.WithDocker(docker).WithLogger(pullLog).WithLabel(key, value))
 			require.NoError(t, err, "mongod integration: cannot start a container with TLS")
 			t.Cleanup(func() { _ = c.Stop(context.Background()) })
 			address := net.JoinHostPort(c.Host(), strconv.Itoa(c.Port()))

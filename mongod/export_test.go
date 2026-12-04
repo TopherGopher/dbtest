@@ -28,10 +28,9 @@ func AddressInDoubt(err error) bool { return strings.Contains(err.Error(), EnvHo
 
 // The pull hooks live with the pulls; see the internal/pull package.
 var (
-	PullWaiters        = pull.Waiters
-	SetPullWait        = pull.SetWait
-	ForgetSpentLimits  = pull.ForgetSpentLimits
-	SetRateLimitMemory = pull.SetRateLimitMemory
+	PullWaiters    = pull.Waiters
+	SetPullWait    = pull.SetWait
+	SetPullShuffle = pull.SetShuffle
 )
 
 // NotReadyAdvice is the advice a start that ran out of time gives, after

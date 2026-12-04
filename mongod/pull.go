@@ -12,9 +12,8 @@ import (
 // on quay.io, where MongoDB publishes the same images as on Docker Hub.
 var mongoDBImages = pull.HubMirror("mongodb", "quay.io")
 
-// pullShared pulls image through the shared pulls, from its mirrors in turn
-// if its registry cannot serve it, and returns the reference it was pulled
-// as.
+// pullShared pulls image through the shared pulls, from every registry that
+// has it, and returns the reference it was pulled as.
 // inStart says the pull is part of Start rather than PullImage, which
 // decides what a timed-out pull advises.
 func pullShared(ctx context.Context, docker dockerclient.Client, image string, cfg config, inStart bool) (string, error) {
@@ -31,29 +30,24 @@ func pullShared(ctx context.Context, docker dockerclient.Client, image string, c
 	return ref, err
 }
 
-// pullFrom pulls from MONGOTEST_IMAGES's entries when it gave the image, and
-// otherwise from the image's registry, its mirror and its copy.
+// pullFrom pulls from MONGOTEST_IMAGES's entries, in order, when it gave the
+// image, and otherwise from Docker Hub, the image's mirror and its copy.
 func pullFrom(ctx context.Context, docker dockerclient.Client, image string, cfg config) (string, error) {
-	if len(cfg.sources) > 0 {
-		return pull.SharedList(ctx, docker, cfg.sources, cfg.pullTimeout)
-	}
-	return pull.Shared(ctx, docker, image, cfg.pullTimeout, pull.OfficialImages, mongoDBImages, pull.Copies)
+	return pull.Shared(ctx, docker, pull.Request{Image: image, List: cfg.sources,
+		Mirrors: []pull.Mirror{pull.OfficialImages, mongoDBImages, pull.Copies},
+		InOrder: cfg.pullInOrder, Timeout: cfg.pullTimeout, Logger: cfg.logger})
 }
 
 // announceMirror logs that an image is used under another registry's name,
 // which a caller reading the log would otherwise not expect.
-func announceMirror(logger dockerclient.Logger, image, pulled string, cfg config) {
-	switch {
-	case pulled == image:
-	case len(cfg.sources) > 0:
-		logger.Info("Using a later entry of "+EnvImages+", because an earlier one could not provide the image.", "image", image, "entry", pulled)
-	default:
-		logger.Info("Using a mirror's copy of the image, because its own registry could not provide it.", "image", image, "mirror", pulled)
+func announceMirror(logger dockerclient.Logger, image, pulled string) {
+	if pulled != image {
+		logger.Info("Using the image under the name of the registry that provided it.", "image", image, "pulled", pulled)
 	}
 }
 
-// sourcesFailedError is a pull that failed at the image's registry and at
-// every mirror, with what a caller of this package can do about it. It
+// sourcesFailedError is a pull that failed at every registry it asked, with
+// what a caller of this package can do about it. It
 // matches each failure, so it matches dockerclient.ErrRateLimited when a
 // rate limit was among them.
 type sourcesFailedError struct {
@@ -66,8 +60,8 @@ func (e *sourcesFailedError) Error() string {
 	if e.listed {
 		return e.err.Error() + ". Correct " + EnvImages + ", or pull one of its entries with a Docker CLI that is logged in"
 	}
-	return e.err.Error() + ". Pull it with a Docker CLI that is logged in to Docker Hub (docker login, then docker pull " +
-		e.image + "), or set " + EnvImage + " to an image on a registry this host can reach"
+	return e.err.Error() + ". Check the image's name and tag. If they are right, pull it with a Docker CLI that is logged in " +
+		"(docker login, then docker pull " + e.image + "), or set " + EnvImage + " to an image on a registry this host can reach"
 }
 
 func (e *sourcesFailedError) Unwrap() error { return e.err }

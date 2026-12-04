@@ -76,7 +76,7 @@ suite. An option beats the variable, and the variable beats the default.
 | Variable | Sets |
 | --- | --- |
 | `DBTEST_POSTGRES_IMAGE` | The image, in any shape `WithImage` accepts. |
-| `DBTEST_POSTGRES_IMAGES` | Where to pull the image from: the same image under several names, comma-separated, tried in order. Nothing else is tried, not even a mirror or a copy on ghcr.io. Read only when no option names an image, and refused alongside `DBTEST_POSTGRES_IMAGE`. |
+| `DBTEST_POSTGRES_IMAGES` | Where to pull the image from: the same image under several names, comma-separated, tried in that order every round. Nothing else is tried, not even a mirror or a copy on ghcr.io. Read only when no option names an image, and refused alongside `DBTEST_POSTGRES_IMAGE`. |
 | `DBTEST_POSTGRES_START_TIMEOUT` | The start timeout, as a Go duration such as `90s`. |
 | `DBTEST_PULL_TIMEOUT` | The pull timeout, as a Go duration such as `25m`. |
 | `DBTEST_HOST_IP` | The address the tests reach containers at, for a remote or nested daemon. |
@@ -96,12 +96,15 @@ one work, such as PostGIS and pgvector, because the start sets the password
 through the official image's `POSTGRES_PASSWORD` variable. Other images,
 such as Bitnami's, exit at start.
 
-A start pulls an image the daemon does not have. When Docker Hub cannot
-serve an official image, because of its rate limit or an outage, the pull
-tries the mirror on Amazon ECR Public. For the default image it then tries a
-copy on ghcr.io. `Image()` returns the name of the registry that served the
-image. To keep pulls off ghcr.io, pin the image by digest or name an image on
-your own registry.
+A start pulls an image the daemon does not have. An official image is on
+Docker Hub, on its mirror on Amazon ECR Public, and, for `postgres:18` and
+`postgres:17`, as a copy on ghcr.io. A pull asks each of them once, in a
+random order, then again in a new order, until one provides the image or the
+pull timeout ends. `WithPullInOrder` asks them in a fixed order instead: the
+registry the image names, then Docker Hub, its mirror and ghcr.io. `Image()` returns the name of the
+registry that provided the image. An image you name on your own registry, or
+each entry of `DBTEST_POSTGRES_IMAGES`, is pulled from there alone. The logger
+set with `WithLogger` gets a record of every attempt.
 
 Call `PullImage` in `TestMain`, so the download happens once, before any
 test starts. Call `ReapRunningContainers` after `m.Run`; see

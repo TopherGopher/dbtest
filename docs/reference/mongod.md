@@ -69,7 +69,7 @@ suite. An option beats the variable, and the variable beats the default.
 | Variable | Sets |
 | --- | --- |
 | `MONGOTEST_IMAGE` | The image, in any shape `WithImage` accepts. |
-| `MONGOTEST_IMAGES` | Where to pull the image from: the same image under several names, comma-separated, tried in order. Nothing else is tried, not even a mirror or a copy on ghcr.io. Read only when no option names an image or a version, and refused alongside `MONGOTEST_IMAGE`. |
+| `MONGOTEST_IMAGES` | Where to pull the image from: the same image under several names, comma-separated, tried in that order every round. Nothing else is tried, not even a mirror or a copy on ghcr.io. Read only when no option names an image or a version, and refused alongside `MONGOTEST_IMAGE`. |
 | `MONGOTEST_START_TIMEOUT` | The start timeout, as a Go duration such as `90s`. |
 | `DBTEST_PULL_TIMEOUT` | The pull timeout, as a Go duration such as `25m`. |
 | `DBTEST_HOST_IP` | The address containers are reachable at. |
@@ -152,38 +152,39 @@ mongod.DefaultOptions().WithImage("mirror.corp.example/mongo")
 ```
 
 A start pulls an image the daemon does not have. Calls to `Start` and
-`PullImage` in one process that need the same image share one pull. A pull
-tries Docker Hub, then a mirror, then, for a default image, its copy on
-ghcr.io, as described below. It moves on from each registry except the last
-after about a minute of retries, or at once on a rate limit. At the last, it keeps
-retrying, through rate limits too, until the pull timeout. Each wait is
-random and longer than the last.
+`PullImage` in one process that need the same image share one pull. The same
+image is on several registries:
 
-When Docker Hub's rate limit refuses a pull, or Docker Hub is still down after
-those retries, the pull tries a mirror that serves the same image:
-
-| Image | Mirror |
+| Image | Registries |
 | --- | --- |
-| A Docker official image, such as `mongo` | Amazon ECR Public (`public.ecr.aws/docker`) |
-| An image under `mongodb/`, such as `mongodb/mongodb-community-server` | `quay.io/mongodb` |
+| A Docker official image, such as `mongo` | Docker Hub, Amazon ECR Public (`public.ecr.aws/docker`), and ghcr.io |
+| An image under `mongodb/`, such as `mongodb/mongodb-community-server` | Docker Hub, `quay.io/mongodb`, and ghcr.io |
 
-Each default image, at its default tag, also has a copy under
-`ghcr.io/tophergopher/dbtest`, which a pull tries last. Other images have no
-mirror or copy, and an image you name on another registry, such as your own,
-is pulled from there alone. A pull stops at Docker Hub, without
-trying the mirror, when the image is missing or private there. The mirrors
-and copies cannot be turned off. To keep pulls off ghcr.io, pin the image by
-digest or name an image on your own registry.
+The copies on ghcr.io, under `ghcr.io/tophergopher/dbtest`, are of every image
+the packages pull by default or this project's tests use: `mongo` at `8.0`,
+`8`, `7.0`, `6.0` and `4.4`, the `8.0-ubi9` community and enterprise servers,
+and Atlas Local `8.0`. ghcr.io is asked only for those. A pull asks each
+registry once, in a random order, then again in a new order, until one
+provides the image or the pull timeout ends. Each wait between rounds is
+random, under a limit that starts at two seconds and doubles each round, up to
+two minutes.
+`WithPullInOrder` asks them in a fixed order instead: the registry the image
+names, then Docker Hub, its mirror and ghcr.io. A pull stops early only when
+the daemon cannot be reached or no registry has the image.
 
-An image pulled from a mirror keeps the mirror's name, such as
+An image you name on any other registry, such as your own, is pulled from
+there alone. So is each entry of `MONGOTEST_IMAGES`, in its order, with
+nothing added. Use either to keep pulls to registries you choose.
+
+An image keeps the name of the registry that provided it, such as
 `public.ecr.aws/docker/library/mongo:8.0`. The container runs under that name,
-and `Container.Image` returns it. The mirrors serve the same image as Docker
-Hub, so the tag is enough.
+and `Container.Image` returns it. Every registry serves the same image, with
+the same digest, so the tag is enough.
 
-After a rate limit refuses a pull from Docker Hub or a mirror, that registry is
-skipped for five minutes; a pull with nowhere else to go fails at once until
-then. If Docker Hub and the mirror both fail, the error says why each one
-failed. It matches `dockerclient.ErrRateLimited` if either was a rate limit.
+If no registry provides the image, the error says why each one failed. It
+matches `dockerclient.ErrRateLimited` if any of them was a rate limit. The
+logger set with `WithLogger` gets a record of every attempt: the image, the
+registry, the round and what happened.
 
 `PullImage` pulls ahead of time, for the image a start with
 the same options would run, and does nothing if the daemon already has it.

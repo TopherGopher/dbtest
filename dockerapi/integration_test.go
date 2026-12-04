@@ -24,13 +24,27 @@ import (
 
 // integrationImage is the image the tests pull and run. It comes from Amazon
 // ECR Public's mirror of the official image, because Docker Hub limits
-// anonymous pulls, and one test pulls every run: these tests are about the
-// client, not the registry.
+// anonymous pulls: these tests are about the client, not the registry.
 func integrationImage() string {
 	if img := os.Getenv("MONGOTEST_IMAGE"); img != "" {
 		return img
 	}
 	return "public.ecr.aws/docker/library/mongo:8"
+}
+
+// imagePull is the one pull of integrationImage a run makes, whichever test
+// needs the image first. Each test that needs it gets that pull's result, so
+// the registry is asked once however many tests run, in whatever order.
+var imagePull struct {
+	once sync.Once
+	err  error
+}
+
+// pullIntegrationImage pulls integrationImage the first time it is called,
+// and returns that pull's error every time.
+func pullIntegrationImage(ctx context.Context, c *Client) error {
+	imagePull.once.Do(func() { imagePull.err = c.ImagePull(ctx, integrationImage()) })
+	return imagePull.err
 }
 
 func freePort(t testing.TB) int {
@@ -120,7 +134,7 @@ func TestIntegrationDiscoveryFindsTheRunningDaemon(t *testing.T) {
 func TestIntegrationImagePullAndInspect(t *testing.T) {
 	c, ctx := liveClient(t)
 	img := integrationImage()
-	require.NoError(t, c.ImagePull(ctx, img), "pulling %s from the registry", img)
+	require.NoError(t, pullIntegrationImage(ctx, c), "pulling %s from the registry", img)
 	info, err := c.ImageInspect(ctx, img)
 	require.NoError(t, err, "inspecting %s right after pulling it", img)
 	assert.NotEmpty(t, info.ID, "a pulled image has an id")
@@ -145,7 +159,7 @@ func TestIntegrationContainerLifecycle(t *testing.T) {
 	}
 	id, _, err := c.ContainerCreate(ctx, name, cfg)
 	if IsNotFound(err) {
-		require.NoError(t, c.ImagePull(ctx, img), "pulling %s after the daemon reported it missing", img)
+		require.NoError(t, pullIntegrationImage(ctx, c), "pulling %s after the daemon reported it missing", img)
 		id, _, err = c.ContainerCreate(ctx, name, cfg)
 	}
 	require.NoError(t, err, "creating the container")
@@ -206,10 +220,10 @@ func TestIntegrationParallelContainers(t *testing.T) {
 	c, ctx := liveClient(t)
 	img := integrationImage()
 	// Check whether the daemon has the image first, as mongod.PullImage does:
-	// pulling an image it already has still counts against Docker Hub's rate
-	// limit.
+	// pulling an image it already has still counts against the registry's
+	// rate limit.
 	if _, err := c.ImageInspect(ctx, img); err != nil {
-		require.NoError(t, c.ImagePull(ctx, img), "pulling %s before the parallel runs", img)
+		require.NoError(t, pullIntegrationImage(ctx, c), "pulling %s before the parallel runs", img)
 	}
 
 	run := func(t checker, tag string) {

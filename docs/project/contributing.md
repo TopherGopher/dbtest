@@ -175,11 +175,12 @@ git push --atomic origin vX.Y.Z mongotest/vX.Y.Z mongotestv2/vX.Y.Z exporter/vX.
 
 ## Image copies
 
-The Copy images workflow (`.github/workflows/copy-images.yml`) copies each
-default image of `mongod` and `postgres` to this repository's packages on
-ghcr.io. The library tries a copy last, after Docker Hub and its mirror. The
-list in `.github/scripts/copy-images.sh` must match `pull.CopiedImages` in
-`internal/pull/mirror.go`, and a test checks that. Each copy keeps its Docker
+The Copy images workflow (`.github/workflows/copy-images.yml`) copies every
+image `mongod` and `postgres` pull by default, and every image this
+repository's tests pull, to this repository's packages on ghcr.io. A pull asks
+ghcr.io alongside Docker Hub and its mirror. The workflow runs one job per
+image, listed in its matrix, which must match `pull.CopiedImages` in
+`internal/pull/mirror.go`; a test checks that. Each copy keeps its Docker
 Hub path: `mongo:8.0`, whose full path is `library/mongo:8.0`, becomes
 `ghcr.io/tophergopher/dbtest/library/mongo:8.0`. Each copy has the same
 digest as its source. The workflow runs twice a day, and whenever a push to
@@ -192,11 +193,11 @@ from the Actions page.
   then "Package settings", and change its visibility to public. Under
   "Manage Actions access" on the same page, check that only this repository
   has Write.
-- **When a default image in `mongod/image.go` changes,** change the list in
-  `.github/scripts/copy-images.sh` to match. Make the new package public
-  after the next run.
-- **If a run fails,** its log names each image that was not copied, and why.
-  The other images are still copied. Each image is copied from its mirror,
+- **When a default image changes, or a test needs a new image,** add it to
+  the workflow's matrix and to `pull.CopiedImages`. Make the new package
+  public after the next run.
+- **If a job fails,** its log says why its image was not copied. The other
+  jobs still copy theirs. Each image is copied from its mirror,
   ECR Public or quay.io. If the mirror still cannot be read or copied from
   after about fifteen minutes of retries, the image is copied from Docker Hub
   instead. If Docker Hub also fails, the next run tries again. If a copy's

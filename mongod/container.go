@@ -48,8 +48,8 @@ func (c *Container) ID() string { return c.ctr.ID() }
 //	mongotest-1a2b3c4d
 func (c *Container) Name() string { return c.ctr.Name() }
 
-// Image returns the reference of the image the container runs. When the
-// image came from a mirror or a copy, this is that registry's reference for it.
+// Image returns the reference of the image the container runs, under the
+// name of the registry that provided it.
 //
 //	docker.io/library/mongo:8.0
 //	public.ecr.aws/docker/library/mongo:8.0
