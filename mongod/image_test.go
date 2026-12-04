@@ -29,6 +29,10 @@ func TestParseMongoImage(t *testing.T) {
 		{"localhost:5000/team/mongo", mongod.MongoImage{Registry: "localhost:5000", Repository: "team/mongo"}},
 		{"localhost:5000/team/mongo:8", mongod.MongoImage{Registry: "localhost:5000", Repository: "team/mongo", Version: "8"}},
 		{"mongo@sha256:" + digest, mongod.MongoImage{Registry: "docker.io", Repository: "library/mongo", Version: "sha256:" + digest}},
+		{"vault", mongod.MongoImage{Registry: "docker.io", Repository: "library/vault"}},
+		{"v", mongod.MongoImage{Registry: "docker.io", Repository: "library/v"}},
+		{"v8:1.0", mongod.MongoImage{Registry: "docker.io", Repository: "library/v8", Version: "1.0"}},
+		{"docker.io/library/v8", mongod.MongoImage{Registry: "docker.io", Repository: "library/v8"}},
 		{"  mongo:8.0  ", mongod.MongoImage{Registry: "docker.io", Repository: "library/mongo", Version: "8.0"}},
 	}
 	for _, tc := range cases {

@@ -143,7 +143,7 @@ func TestRunScriptNeverPutsThePasswordOnTheCommandLine(t *testing.T) {
 // name the caller's script uses. The legacy shell reads the credentials
 // another way, so it is tried too.
 func TestIntegrationRunScriptAnswersWithAndWithoutCredentials(t *testing.T) {
-	legacy := mongod.ImagePublicECR.WithVersion("4.4")
+	legacy := mongod.MustParseMongoImage("4.4")
 	for name, opts := range map[string]mongod.Options{
 		"without credentials":              mongod.DefaultOptions(),
 		"with credentials":                 mongod.DefaultOptions().WithAuth("admin", "s3cret"),

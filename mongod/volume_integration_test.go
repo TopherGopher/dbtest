@@ -19,7 +19,7 @@ import (
 // warning, and a replica set must become primary again in a container with
 // a new hostname.
 func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
-	official := mongod.DefaultOptions().WithMongoImage(mongod.ImageDockerHub)
+	official := mongod.DefaultOptions().WithMongoImage(officialImage)
 	cases := []struct {
 		name string
 		opts mongod.Options
@@ -28,7 +28,7 @@ func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
 		{name: "docker official with auth", opts: official.WithAuth("admin", "s3cret")},
 		{name: "docker official replica set", opts: official.WithReplicaSet("rs0")},
 		{name: "docker official replica set with auth", opts: official.WithReplicaSet("rs0").WithAuth("admin", "s3cret")},
-		{name: "mongodb community server", opts: mongod.DefaultOptions().WithMongoImage(mongod.ImageCommunity)},
+		{name: "mongodb community server", opts: mongod.DefaultOptions().WithMongoImage(communityImage)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"github.com/tophergopher/dbtest/dockerclient"
 	"github.com/tophergopher/dbtest/internal/container"
 	"github.com/tophergopher/dbtest/internal/hostaddr"
+	"github.com/tophergopher/dbtest/internal/pull"
 )
 
 // Environment variables that configure a whole suite without editing code.
@@ -81,6 +82,7 @@ type Options struct {
 	// a version the caller named, so the two combine in either order.
 	image        MongoImage
 	version      string
+	registries   []string
 	port         int
 	name         string
 	hostIP       string
@@ -113,11 +115,14 @@ type Options struct {
 func DefaultOptions() Options { return Options{} }
 
 // WithImage sets the image from a reference. Only the parts it names change,
-// and a name with no registry is taken to be Docker Hub's:
+// and a name with no registry is taken to be Docker Hub's. A name given with
+// no version runs its latest tag, as it does for Docker, so WithImage("mongo")
+// runs mongo:latest. Only a start that names no image, such as Start(ctx),
+// runs the pinned mongo:8.0:
 //
 //	"8.0"                                    the version
-//	"mongodb/mongodb-atlas-local"            the image, at its default version
-//	"mirror.corp.example/mongo"              the same image from a mirror
+//	"mongodb/mongodb-atlas-local"            the image, at its latest tag unless a version was named
+//	"mirror.corp.example/mongo"              the same image from a mirror, likewise
 //	"public.ecr.aws/docker/library/mongo:8"  everything
 func (o Options) WithImage(ref string) Options {
 	parsed, err := parseImage("WithImage", ref)
@@ -146,6 +151,41 @@ func (o Options) WithMongoImage(img MongoImage) Options {
 	if img.Version != "" {
 		o.version = img.Version
 	}
+	return o
+}
+
+// WithVersion sets the version, a tag such as "7.0" or "8.0-ubi9", or a digest
+// such as "sha256:" followed by 64 hex digits, and optionally the registries
+// to pull from. A mistake surfaces at [Start], as with the other options.
+//
+// With no registries a pull asks the registries WithImage does. With some it
+// asks exactly those, in the order given, in every round, and nothing else. A
+// round asks each registry once, and a pull repeats rounds until one provides
+// the image. This is the option form of [EnvImages].
+//
+// A registry is a host and an optional path, such as
+// "ghcr.io/tophergopher/dbtest". The image's Docker Hub path is added after
+// it, then the version. So the default image at "8.0" is
+// "docker.io/library/mongo:8.0" under "docker.io" and
+// "ghcr.io/tophergopher/dbtest/library/mongo:8.0" under that registry. The
+// image must be one the registry holds: ECR Public has only Docker's official
+// images. Registries are refused for an image that names a registry of its
+// own.
+//
+// Like WithImage it changes the version and leaves the image as it was, in
+// either order. A later call replaces both the version and the registries.
+// MONGOTEST_IMAGE can still supply the image. WithMongoImage(ImageCommunity)
+// or ImageEnterprise with a plain "8.0" is refused with [ErrNoSuchVersion],
+// because those repositories have only tags that name an OS, such as
+// "8.0-ubi9".
+func (o Options) WithVersion(version string, registries ...string) Options {
+	if err := checkVersion(version); err != nil {
+		return o.refused(err)
+	}
+	if err := checkRegistries(registries); err != nil {
+		return o.refused(err)
+	}
+	o.version, o.registries = version, slices.Clone(registries)
 	return o
 }
 
@@ -351,9 +391,10 @@ type config struct {
 	hostSource string
 	// network and publishHost are the reach's, for that error's advice.
 	network, publishHost string
-	// sources is EnvImages, when it gave the image: every registry a pull
-	// tries, in order.
-	sources []string
+	// sources is every name a pull tries, in order, when EnvImages or
+	// WithVersion's registries gave them, and sourcesBy says which.
+	sources   []string
+	sourcesBy string
 }
 
 // newConfig fills in what the options left open, from the environment and
@@ -373,6 +414,15 @@ func newConfig(opts Options) (config, error) {
 	var err error
 	if c.image, c.sources, err = resolveImages(c.image.WithVersion(c.version)); err != nil {
 		return config{}, err
+	}
+	if len(c.sources) > 0 {
+		c.sourcesBy = EnvImages
+	}
+	if len(c.registries) > 0 {
+		if c.image, c.sources, err = fromRegistries(c.image, c.registries); err != nil {
+			return config{}, err
+		}
+		c.sourcesBy = "WithVersion"
 	}
 	if c.startTimeout, err = resolveStartTimeout(c.startTimeout); err != nil {
 		return config{}, err
@@ -450,14 +500,18 @@ func resolveImage(image MongoImage) (MongoImage, error) {
 	return withDefaults(image)
 }
 
-// withDefaults fills in the default repository and version for parts an
-// image leaves out.
+// withDefaults fills in the parts an image leaves out. An image with no
+// repository is the default, at the default version. An image with one runs
+// its latest tag, as Docker reads a name with no tag.
 func withDefaults(image MongoImage) (MongoImage, error) {
-	if image.Repository == "" {
+	switch {
+	case image.Repository == "":
 		image.Registry, image.Repository = registryDockerHub, repositoryOfficial
-	}
-	if image.Version == "" {
-		image.Version = image.defaultTag()
+		if image.Version == "" {
+			image.Version = defaultVersion
+		}
+	case image.Version == "":
+		image.Version = "latest"
 	}
 	// Everything given as text was checked when it was parsed, so only the
 	// fields of an image value can make a reference docker would refuse.
@@ -475,7 +529,7 @@ func imageFromEnv() (MongoImage, error) {
 	}
 	image, err := parseImage(EnvImage, ref)
 	if errors.Is(err, ErrEmptyImage) {
-		// Only spaces. ErrEmptyImage names WithImage, which nobody called.
+		// Only spaces. Say so in the variable's own words.
 		return MongoImage{}, environmentError(EnvImage, ref, err)
 	}
 	return image, err
@@ -563,4 +617,52 @@ func randomHex(n int) string {
 	raw := make([]byte, n)
 	_, _ = rand.Read(raw)
 	return hex.EncodeToString(raw)
+}
+
+// checkVersion says whether a version can be a tag or a digest.
+func checkVersion(version string) error {
+	switch {
+	case version == "":
+		return ErrEmptyVersion
+	case strings.ContainsAny(version, "/@"):
+		return badVersion(version, "has a / or an @ in it, which a tag or a digest does not")
+	case isVersionWithV(version):
+		return badVersion(version, "is not a version, because it starts with a v")
+	}
+	if _, err := dockerclient.ParseImageRef(MongoImage{Repository: repositoryOfficial, Version: version}.Reference()); err != nil {
+		return badVersion(version, "is not a tag or a digest docker can use")
+	}
+	return nil
+}
+
+// checkRegistries says whether each registry is a host and, optionally, a
+// path. Whether it makes a reference is checked once the image is known.
+func checkRegistries(registries []string) error {
+	for _, registry := range registries {
+		if problem := pull.RegistryProblem(registry); problem != "" {
+			return badRegistry(registry, problem)
+		}
+	}
+	return nil
+}
+
+// fromRegistries names the image on each registry, in order, and returns the
+// first as the image and every one as the names a pull tries.
+func fromRegistries(image MongoImage, registries []string) (MongoImage, []string, error) {
+	if image.Registry != registryDockerHub {
+		return MongoImage{}, nil, registriesForAnotherRegistry(image)
+	}
+	var first MongoImage
+	sources := make([]string, len(registries))
+	for i, registry := range registries {
+		named := MongoImage{Registry: registry, Repository: image.Repository, Version: image.Version}
+		if _, err := dockerclient.ParseImageRef(named.Reference()); err != nil {
+			return MongoImage{}, nil, badRegistry(registry, "does not make an image reference docker accepts, "+named.Reference())
+		}
+		if i == 0 {
+			first = named
+		}
+		sources[i] = named.Reference()
+	}
+	return first, sources, nil
 }

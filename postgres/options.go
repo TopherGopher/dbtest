@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/internal/pull"
 )
 
 // Environment variables that configure a whole suite without editing code.
@@ -64,7 +66,12 @@ const (
 //
 // The zero value is the same as DefaultOptions.
 type Options struct {
-	image        string
+	// imageName and version are the parts of the image the caller named, so
+	// that the two combine in either order. registries is where WithVersion
+	// says to pull from.
+	imageName    string
+	version      string
+	registries   []string
 	port         int
 	name         string
 	hostIP       string
@@ -88,24 +95,62 @@ type Options struct {
 // port the daemon chooses, and a one-minute wait.
 func DefaultOptions() Options { return Options{} }
 
-// WithImage sets the image. A lone version, one that starts with a digit,
-// means the official image at that tag. Anything with a name is used exactly
-// as written, so a name with no tag means "latest". A second call replaces
-// the first:
+// WithImage sets the image from a reference, changing only the parts it
+// names. A lone version, one that starts with a digit, is the version. A name
+// is used as written, so one named with no version means "latest". A version
+// named in any call stays until another is named, so the image and the
+// version may be given in either order:
 //
-//	"17"                       docker.io/library/postgres:17
-//	"postgres:17-alpine"       as written
-//	"pgvector/pgvector:pg18"   as written
+//	"17"                       the version, of the official image if no name is given
+//	"postgres:17-alpine"       the name and the version
+//	"pgvector/pgvector"        the name, at the version if one was named
 //
 // Only images built on the official one work, such as PostGIS and pgvector,
 // because the start sets the password through that image's
 // POSTGRES_PASSWORD variable. Other images, such as Bitnami's, exit at start.
 func (o Options) WithImage(ref string) Options {
-	image, err := parseImage("WithImage", ref)
-	if err != nil {
+	if _, err := parseImage("WithImage", ref); err != nil {
 		return o.refused(err)
 	}
-	o.image = image
+	name, version := splitImage(strings.TrimSpace(ref))
+	if name != "" {
+		o.imageName = name
+	}
+	if version != "" {
+		o.version = version
+	}
+	return o
+}
+
+// WithVersion sets the version, a tag such as "17" or "pg17", or a digest such
+// as "sha256:" followed by 64 hex digits, and optionally the registries to
+// pull from. A mistake surfaces at [Start], as with the other options.
+//
+// With no registries a pull asks the registries WithImage does. With some it
+// asks exactly those, in the order given, in every round, and nothing else. A
+// round asks each registry once, and a pull repeats rounds until one provides
+// the image. This is the option form of [EnvImages].
+//
+// A registry is a host and an optional path, such as
+// "ghcr.io/tophergopher/dbtest". The image's Docker Hub path is added after
+// it, then the version. So the default image at "17" is
+// "docker.io/library/postgres:17" under "docker.io" and
+// "ghcr.io/tophergopher/dbtest/library/postgres:17" under that registry.
+// The image must be one the registry holds. Registries are refused for an
+// image that names a registry of its own.
+//
+// Like WithImage it changes the version and leaves the image as it was, in
+// either order. A later call replaces both the version and the registries.
+// Unlike in the mongod package, a version means the environment's image,
+// [EnvImage], is not read: with no image named, the official one runs.
+func (o Options) WithVersion(version string, registries ...string) Options {
+	if err := checkVersion(version); err != nil {
+		return o.refused(err)
+	}
+	if err := checkRegistries(registries); err != nil {
+		return o.refused(err)
+	}
+	o.version, o.registries = version, slices.Clone(registries)
 	return o
 }
 
@@ -214,9 +259,12 @@ type config struct {
 	// hostSource says what decided the address to dial, for the error a
 	// start that runs out of time returns. A start sets it.
 	hostSource string
-	// sources is EnvImages, when it gave the image: every registry a pull
-	// tries, in order.
-	sources []string
+	// image is the image to run, as the options and the environment left it.
+	image string
+	// sources is every name a pull tries, in order, when EnvImages or
+	// WithVersion's registries gave them, and sourcesBy says which.
+	sources   []string
+	sourcesBy string
 }
 
 // newConfig fills in what the options left open, from the environment and
@@ -233,8 +281,17 @@ func newConfig(opts Options) (config, error) {
 		c.logger = dockerclient.NopLogger()
 	}
 	var err error
-	if c.image, c.sources, err = resolveImages(c.image); err != nil {
+	if c.image, c.sources, err = resolveImages(c.Options); err != nil {
 		return config{}, err
+	}
+	if len(c.sources) > 0 {
+		c.sourcesBy = EnvImages
+	}
+	if len(c.registries) > 0 {
+		if c.image, c.sources, err = fromRegistries(c.imageName, c.version, c.registries); err != nil {
+			return config{}, err
+		}
+		c.sourcesBy = "WithVersion"
 	}
 	if c.startTimeout, err = resolveStartTimeout(c.startTimeout); err != nil {
 		return config{}, err
@@ -248,10 +305,10 @@ func newConfig(opts Options) (config, error) {
 // resolveImages is resolveImage, unless no option names an image and
 // [EnvImages] is set. Then the image is its first entry, and sources lists
 // every entry for a pull to try.
-func resolveImages(fromOption string) (string, []string, error) {
+func resolveImages(opts Options) (string, []string, error) {
 	listed := os.Getenv(EnvImages)
-	if fromOption != "" || strings.TrimSpace(listed) == "" {
-		image, err := resolveImage(fromOption)
+	if opts.namesAnImage() || strings.TrimSpace(listed) == "" {
+		image, err := resolveImage(opts)
 		return image, nil, err
 	}
 	if strings.TrimSpace(os.Getenv(EnvImage)) != "" {
@@ -288,17 +345,89 @@ func parseImageList(raw string) ([]string, error) {
 	return images, nil
 }
 
-// resolveImage takes the image from the option, then [EnvImage], then the
+// namesAnImage reports whether an option gave a name or a version, which
+// the environment's image does not then replace.
+func (o Options) namesAnImage() bool { return o.imageName != "" || o.version != "" }
+
+// resolveImage takes the image from the options, then [EnvImage], then the
 // default.
-func resolveImage(fromOption string) (string, error) {
-	if fromOption != "" {
-		return fromOption, nil
+func resolveImage(opts Options) (string, error) {
+	if opts.namesAnImage() {
+		return opts.builtImage(), nil
 	}
 	raw := strings.TrimSpace(os.Getenv(EnvImage))
 	if raw == "" {
 		return DefaultImage, nil
 	}
 	return parseImage(EnvImage, raw)
+}
+
+// builtImage joins the image's name and version: the official image if no
+// name was given, and the name as written if no version was.
+func (o Options) builtImage() string {
+	switch {
+	case o.imageName == "":
+		return joinVersion(officialRepository, o.version)
+	case o.version == "":
+		return o.imageName
+	}
+	return joinVersion(o.imageName, o.version)
+}
+
+// joinVersion joins a name and a version with ":" for a tag and "@" for a
+// digest, which has a colon after its algorithm that a tag cannot contain.
+func joinVersion(name, version string) string {
+	if strings.Contains(version, ":") {
+		return name + "@" + version
+	}
+	return name + ":" + version
+}
+
+// fromRegistries names the image on each registry, in order, and returns the
+// first as the image and every one as the names a pull tries.
+func fromRegistries(name, version string, registries []string) (string, []string, error) {
+	if name == "" {
+		name = officialRepository
+	}
+	path, onHub := pull.HubRepository(name)
+	if !onHub {
+		return "", nil, registriesForAnotherRegistry(name)
+	}
+	sources := make([]string, len(registries))
+	for i, registry := range registries {
+		sources[i] = joinVersion(registry+"/"+path, version)
+		if _, err := dockerclient.ParseImageRef(sources[i]); err != nil {
+			return "", nil, badRegistry(registry, "does not make an image reference docker accepts, "+sources[i])
+		}
+	}
+	return sources[0], sources, nil
+}
+
+// checkVersion says whether a version can be a tag or a digest.
+func checkVersion(version string) error {
+	switch {
+	case version == "":
+		return ErrEmptyVersion
+	case strings.ContainsAny(version, "/@"):
+		return badVersion(version, "has a / or an @ in it, which a tag or a digest does not")
+	case isVersionWithV(version):
+		return badVersion(version, "is not a version, because it starts with a v")
+	}
+	if _, err := dockerclient.ParseImageRef(joinVersion(officialRepository, version)); err != nil {
+		return badVersion(version, "is not a tag or a digest docker can use")
+	}
+	return nil
+}
+
+// checkRegistries says whether each registry is a host and, optionally, a
+// path. Whether it makes a reference is checked once the image is known.
+func checkRegistries(registries []string) error {
+	for _, registry := range registries {
+		if problem := pull.RegistryProblem(registry); problem != "" {
+			return badRegistry(registry, problem)
+		}
+	}
+	return nil
 }
 
 // resolveStartTimeout takes the timeout from the option, then

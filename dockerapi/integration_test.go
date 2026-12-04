@@ -22,29 +22,62 @@ import (
 // skip, when no daemon is reachable: dbtest is a Docker-based test helper
 // and a silently skipped suite would hide a broken client.
 
-// integrationImage is the image the tests pull and run. It comes from Amazon
-// ECR Public's mirror of the official image, because Docker Hub limits
-// anonymous pulls: these tests are about the client, not the registry.
-func integrationImage() string {
-	if img := os.Getenv("MONGOTEST_IMAGE"); img != "" {
-		return img
-	}
-	return "public.ecr.aws/docker/library/mongo:8"
+// integrationImages are where the tests get their image, in order: the
+// project's public copy on ghcr.io, then Docker Hub, then Amazon ECR Public.
+// Docker Hub and ECR Public limit anonymous pulls, and these tests are about
+// the client, not the registries, so they ask the copy first and the others
+// only if it fails.
+var integrationImages = []string{
+	"ghcr.io/tophergopher/dbtest/library/mongo:8",
+	"docker.io/library/mongo:8",
+	"public.ecr.aws/docker/library/mongo:8",
 }
 
-// imagePull is the one pull of integrationImage a run makes, whichever test
-// needs the image first. Each test that needs it gets that pull's result, so
-// the registry is asked once however many tests run, in whatever order.
+// imagePull is the one pull a run makes, whichever test needs the image
+// first. Each test that needs it gets that pull's result.
 var imagePull struct {
 	once sync.Once
+	name string
 	err  error
 }
 
-// pullIntegrationImage pulls integrationImage the first time it is called,
-// and returns that pull's error every time.
-func pullIntegrationImage(ctx context.Context, c *Client) error {
-	imagePull.once.Do(func() { imagePull.err = c.ImagePull(ctx, integrationImage()) })
-	return imagePull.err
+// pullTimeout is DBTEST_PULL_TIMEOUT if it is set, and nine minutes, which is
+// mongod.DefaultPullTimeout, if not. This package cannot import mongod.
+func pullTimeout() (time.Duration, error) {
+	raw := os.Getenv("DBTEST_PULL_TIMEOUT")
+	if raw == "" {
+		return 9 * time.Minute, nil
+	}
+	return time.ParseDuration(raw)
+}
+
+// pullIntegrationImage calls the client's ImagePull on each of
+// integrationImages in order until one succeeds, the first time it is called,
+// and returns the name that worked every time.
+func pullIntegrationImage(t testing.TB, c *Client) string {
+	t.Helper()
+	imagePull.once.Do(func() {
+		// liveClient's context ends after three minutes, which a pull may outlast.
+		timeout, err := pullTimeout()
+		if err != nil {
+			imagePull.err = err
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		var errs []error
+		for _, name := range integrationImages {
+			err := c.ImagePull(ctx, name)
+			if err == nil {
+				imagePull.name = name
+				return
+			}
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+		imagePull.err = errors.Join(errs...)
+	})
+	require.NoError(t, imagePull.err, "pulling the image from every registry")
+	return imagePull.name
 }
 
 func freePort(t testing.TB) int {
@@ -133,8 +166,7 @@ func TestIntegrationDiscoveryFindsTheRunningDaemon(t *testing.T) {
 
 func TestIntegrationImagePullAndInspect(t *testing.T) {
 	c, ctx := liveClient(t)
-	img := integrationImage()
-	require.NoError(t, pullIntegrationImage(ctx, c), "pulling %s from the registry", img)
+	img := pullIntegrationImage(t, c)
 	info, err := c.ImageInspect(ctx, img)
 	require.NoError(t, err, "inspecting %s right after pulling it", img)
 	assert.NotEmpty(t, info.ID, "a pulled image has an id")
@@ -145,7 +177,7 @@ func TestIntegrationImagePullAndInspect(t *testing.T) {
 
 func TestIntegrationContainerLifecycle(t *testing.T) {
 	c, ctx := liveClient(t)
-	img := integrationImage()
+	img := integrationImages[0]
 	port := freePort(t)
 	name := "dockerapi-it-" + strconv.Itoa(port)
 
@@ -159,7 +191,7 @@ func TestIntegrationContainerLifecycle(t *testing.T) {
 	}
 	id, _, err := c.ContainerCreate(ctx, name, cfg)
 	if IsNotFound(err) {
-		require.NoError(t, pullIntegrationImage(ctx, c), "pulling %s after the daemon reported it missing", img)
+		cfg.Image = pullIntegrationImage(t, c)
 		id, _, err = c.ContainerCreate(ctx, name, cfg)
 	}
 	require.NoError(t, err, "creating the container")
@@ -218,13 +250,7 @@ func TestIntegrationUnreachableDaemonMessage(t *testing.T) {
 // race between them, plus a plain goroutine fan-out on the same client.
 func TestIntegrationParallelContainers(t *testing.T) {
 	c, ctx := liveClient(t)
-	img := integrationImage()
-	// Check whether the daemon has the image first, as mongod.PullImage does:
-	// pulling an image it already has still counts against the registry's
-	// rate limit.
-	if _, err := c.ImageInspect(ctx, img); err != nil {
-		require.NoError(t, pullIntegrationImage(ctx, c), "pulling %s before the parallel runs", img)
-	}
+	img := pullIntegrationImage(t, c)
 
 	run := func(t checker, tag string) {
 		t.Helper()

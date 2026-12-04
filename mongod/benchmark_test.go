@@ -21,7 +21,7 @@ func BenchmarkStart(b *testing.B) {
 		{name: "WithAuth", opts: mongod.DefaultOptions().WithAuth("admin", "s3cret")},
 		{name: "WithReplicaSet", opts: mongod.DefaultOptions().WithReplicaSet("rs0")},
 		{name: "WithReplicaSetAndAuth", opts: mongod.DefaultOptions().WithReplicaSet("rs0").WithAuth("admin", "s3cret")},
-		{name: "ImageAtlasLocal", opts: mongod.DefaultOptions().WithMongoImage(mongod.ImageAtlasLocal)},
+		{name: "ImageAtlasLocal", opts: mongod.DefaultOptions().WithMongoImage(atlasLocalImage)},
 	}
 	for _, tc := range cases {
 		b.Run(tc.name, func(b *testing.B) {

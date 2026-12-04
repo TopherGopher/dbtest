@@ -49,7 +49,7 @@ func exampleDocker() (dockerclient.Client, func()) {
 			go askPassword(conn)
 		}
 	}()
-	fake := dockermock.NewFake(dockermock.WithImages("docker.io/library/postgres:17"))
+	fake := dockermock.NewFake(dockermock.WithImages("docker.io/library/postgres:17", "ghcr.io/tophergopher/dbtest/library/postgres:17"))
 	return stage{Fake: fake, port: listener.Addr().(*net.TCPAddr).Port}, func() { _ = listener.Close() }
 }
 
@@ -96,6 +96,32 @@ func ExampleStartWithOptions() {
 	// Output:
 	// docker.io/library/postgres:17
 	// postgres postgres
+}
+
+// WithVersion with no registries names the version of the image. With
+// registries it pulls from them alone, in the order given, and the image is
+// named on the first: a registry is a host and an optional path, and the
+// image's Docker Hub path follows it.
+func ExampleOptions_WithVersion() {
+	docker, closeDocker := exampleDocker()
+	defer closeDocker()
+	ctx := context.Background()
+
+	for _, opts := range []postgres.Options{
+		postgres.DefaultOptions().WithVersion("17"),
+		postgres.DefaultOptions().WithVersion("17", "ghcr.io/tophergopher/dbtest"),
+	} {
+		c, err := postgres.StartWithOptions(ctx, opts.WithDocker(docker))
+		if err != nil {
+			fmt.Println("cannot start PostgreSQL:", err)
+			return
+		}
+		defer c.Stop(ctx)
+		fmt.Println(c.Image())
+	}
+	// Output:
+	// docker.io/library/postgres:17
+	// ghcr.io/tophergopher/dbtest/library/postgres:17
 }
 
 // Run needs no options, and the test needs no cleanup of its own. This

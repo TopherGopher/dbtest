@@ -83,6 +83,9 @@ var (
 	// ErrEmptyImage: WithImage or ParseMongoImage was given an empty reference.
 	ErrEmptyImage error = &optionError{option: "WithImage", problem: "the reference is empty",
 		fix: `Pass one such as WithImage("mongo:8"), or leave the option out to get the default`}
+	// ErrEmptyVersion: WithVersion was given an empty version.
+	ErrEmptyVersion error = &optionError{option: "WithVersion", problem: "the version is empty",
+		fix: `Pass one such as WithVersion("7.0"), or leave the option out to get the default`}
 	// ErrIncompleteCredentials: only one of username and password was set.
 	ErrIncompleteCredentials error = &optionError{option: "WithAuth", problem: "only one of the username and the password is set",
 		fix: `Pass both, as in WithAuth("admin", "secret"), or neither`}
@@ -108,13 +111,28 @@ type optionError struct {
 	option  string // the option or variable at fault, such as "WithAuth"
 	problem string
 	fix     string
+	// alias is a sentinel this error also matches, when it names another
+	// option than the sentinel's own.
+	alias error
 }
 
 func (e *optionError) Error() string {
 	return "mongod: " + e.option + ": " + e.problem + ". " + e.fix
 }
 
-func (e *optionError) Is(target error) bool { return target == dockerclient.ErrInvalidArgument }
+func (e *optionError) Is(target error) bool {
+	return target == dockerclient.ErrInvalidArgument || (e.alias != nil && target == e.alias)
+}
+
+// emptyImage reports an empty reference given to the function or variable
+// source. It names source, and matches ErrEmptyImage, which names WithImage.
+func emptyImage(source string) error {
+	if source == "WithImage" {
+		return ErrEmptyImage
+	}
+	return &optionError{option: source, problem: "the reference is empty",
+		fix: `Pass one such as "mongo:8"`, alias: ErrEmptyImage}
+}
 
 // Why a reference cannot name an image, inside the error that says where
 // the reference came from.
@@ -125,6 +143,8 @@ var (
 		`such as "mongo:8" or "mirror.corp.example/mongo:8", or only a version such as "8.0"`)
 	errNotAVersion = errors.New("it is not a version docker can use as a tag. " +
 		`Write one such as "8", "8.0.30" or "8.0-ubi9"`)
+	errLeadingV = errors.New("it is not a version, because it starts with a v. " +
+		`Write it without the v, such as "8.0"`)
 )
 
 // imageRefError reports a reference that cannot name an image. It matches
@@ -142,6 +162,25 @@ func (e *imageRefError) Error() string {
 func (e *imageRefError) Unwrap() error { return e.reason }
 
 func (e *imageRefError) Is(target error) bool { return target == dockerclient.ErrInvalidArgument }
+
+// badVersion reports a WithVersion version that cannot be used.
+func badVersion(version, problem string) error {
+	return &optionError{option: "WithVersion", problem: fmt.Sprintf("%q %s", version, problem),
+		fix: `Pass a tag such as "7.0" or "8.0-ubi9", or a digest such as "sha256:" followed by 64 hex digits`}
+}
+
+// badRegistry reports a WithVersion registry that cannot be used.
+func badRegistry(registry, problem string) error {
+	return &optionError{option: "WithVersion", problem: fmt.Sprintf("the registry %q %s", registry, problem),
+		fix: `Pass a host with an optional path, such as "docker.io" or "ghcr.io/tophergopher/dbtest", or leave the registries out`}
+}
+
+// registriesForAnotherRegistry reports registries given for an image that
+// already names its own, which leaves it unclear which to use.
+func registriesForAnotherRegistry(image MongoImage) error {
+	return &optionError{option: "WithVersion", problem: fmt.Sprintf("registries were given, but the image %s names %s", image.Repository, image.Registry),
+		fix: `Name the image without a registry, as in WithImage("mongo"), or leave the registries out`}
+}
 
 // bothImageVariables reports MONGOTEST_IMAGES set alongside
 // MONGOTEST_IMAGE, when neither would be right to ignore.
@@ -372,9 +411,12 @@ type NoSuchVersionError struct {
 	Image MongoImage // as resolved, including the version at fault
 }
 
+// exampleOSVersion is a tag, with an OS variant, to suggest in an error.
+const exampleOSVersion = "8.0-ubi9"
+
 func (e *NoSuchVersionError) Error() string {
 	return fmt.Sprintf("mongod: %s publishes no tag %q: every tag there names an OS variant. Pass a tag such as %q",
-		e.Image.Repository, e.Image.Version, e.Image.defaultTag())
+		e.Image.Repository, e.Image.Version, exampleOSVersion)
 }
 
 func (e *NoSuchVersionError) Is(target error) bool {

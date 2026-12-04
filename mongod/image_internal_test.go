@@ -45,6 +45,18 @@ func TestARefusedImageNamesWhereItCameFrom(t *testing.T) {
 	}
 }
 
+func TestAnEmptyReferenceNamesTheFunctionThatGotIt(t *testing.T) {
+	for _, ref := range []string{"", "  "} {
+		_, err := ParseMongoImage(ref)
+
+		var refused *optionError
+		require.ErrorAs(t, err, &refused, "an empty reference is refused")
+		assert.Equal(t, "ParseMongoImage", refused.option, "and the error names the function that was called")
+		assert.ErrorIs(t, err, ErrEmptyImage, "it still matches the sentinel for an empty image")
+		assert.ErrorIs(t, err, dockerclient.ErrInvalidArgument, "and an invalid argument")
+	}
+}
+
 func TestWhyAnImageIsRefused(t *testing.T) {
 	cases := []struct {
 		ref  string
@@ -56,6 +68,9 @@ func TestWhyAnImageIsRefused(t *testing.T) {
 		{"mongo:", errNotAnImage},
 		{"Mongo:8", errNotAnImage},
 		{"8.0!", errNotAVersion},
+		{"v8", errLeadingV},
+		{"v8.0", errLeadingV},
+		{"v8-alpine", errLeadingV},
 	}
 	for _, tc := range cases {
 		t.Run(tc.ref, func(t *testing.T) {
@@ -66,14 +81,13 @@ func TestWhyAnImageIsRefused(t *testing.T) {
 	}
 }
 
-func TestEveryDefaultImageHasACopyOnGHCR(t *testing.T) {
-	for _, image := range []MongoImage{ImageDockerHub, ImageCommunity, ImageEnterprise, ImageAtlasLocal} {
-		t.Setenv(EnvImage, "")
-		c, err := newConfig(DefaultOptions().WithMongoImage(image))
-		require.NoError(t, err, "the default %s is a valid start", image.Repository)
-		_, ok := pull.Copies.Name(c.image.Reference())
-		assert.True(t, ok, "a pull of the default %s falls back to its copy, so the copy job must make it", c.image.Reference())
-	}
+func TestTheDefaultImageHasACopyOnGHCR(t *testing.T) {
+	t.Setenv(EnvImage, "")
+	t.Setenv(EnvImages, "")
+	c, err := newConfig(DefaultOptions())
+	require.NoError(t, err, "the default options are a valid start")
+	_, ok := pull.Copies.Name(c.image.Reference())
+	assert.True(t, ok, "a pull of the default %s falls back to its copy, so the copy job must make it", c.image.Reference())
 }
 
 func TestAPullTimeoutLeftUnsetIsTheDefault(t *testing.T) {
