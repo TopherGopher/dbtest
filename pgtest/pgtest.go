@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -65,7 +66,8 @@ func Start(ctx context.Context) (*Instance, error) {
 }
 
 // StartWithOptions starts a PostgreSQL container and connects to it. If the
-// clients cannot connect, the container is removed.
+// clients cannot connect, the container is removed. A PG* variable that pgx
+// cannot use fails the start with [ErrInvalidEnvironment].
 func StartWithOptions(ctx context.Context, opts Options) (*Instance, error) {
 	c, err := postgres.StartWithOptions(ctx, opts)
 	if err != nil {
@@ -73,10 +75,21 @@ func StartWithOptions(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	inst, err := Attach(ctx, c.URI())
 	if err != nil {
-		return nil, errors.Join(err, c.Stop(ctx))
+		return nil, errors.Join(containerURIError(err), c.Stop(ctx))
 	}
 	inst.Container = c
 	return inst, nil
+}
+
+// containerURIError explains a failure to read the container's own
+// connection string, which is always well formed: if PG* variables are set,
+// one of them is the cause. Any other error is returned as it is.
+func containerURIError(err error) error {
+	names := pgVariables()
+	if errors.Is(err, ErrInvalidURI) && len(names) > 0 {
+		return &environmentError{names: names}
+	}
+	return err
 }
 
 // Run starts a PostgreSQL container for a test and connects to it, and
@@ -109,8 +122,11 @@ func RunWithOptions(tb testing.TB, opts Options) *Instance {
 // Attach connects to a PostgreSQL server that is already running, such as a
 // CI service container. Its instance has no container, and Stop only closes
 // the clients. Like libpq, pgx fills in what the URI leaves out from the PG*
-// variables, ~/.pgpass and pg_service.conf. DatabaseFor needs PostgreSQL 13
-// or later.
+// variables, ~/.pgpass and pg_service.conf. A server that does not answer is
+// given up on after 30 seconds. connect_timeout in the URI, or
+// PGCONNECT_TIMEOUT, replaces that, and ctx can end the wait sooner. A
+// connect_timeout of 0, which libpq reads as no limit, gets the 30 seconds.
+// DatabaseFor needs PostgreSQL 13 or later.
 func Attach(ctx context.Context, uri string) (*Instance, error) {
 	// pgx would fill a blank URI in from the environment.
 	if strings.TrimSpace(uri) == "" {
@@ -122,12 +138,21 @@ func Attach(ctx context.Context, uri string) (*Instance, error) {
 		// effort, and a malformed URI is where it fails.
 		return nil, ErrInvalidURI
 	}
+	// pgxpool would otherwise allow a server that never answers 2 minutes.
+	if config.ConnConfig.ConnectTimeout == 0 {
+		config.ConnConfig.ConnectTimeout = attachConnectTimeout
+	}
 	pool, err := connect(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w. Check that the server is running and reachable at the URI", ErrNotConnected, err)
 	}
 	return &Instance{Pool: pool, DB: stdlib.OpenDBFromPool(pool), config: config}, nil
 }
+
+// attachConnectTimeout limits each connection attempt of Attach when neither
+// the URI nor PGCONNECT_TIMEOUT sets connect_timeout. It is a variable so a
+// test can shorten it.
+var attachConnectTimeout = 30 * time.Second
 
 // connect opens a pool from a copy of config and pings the server once, so a
 // URI that leads nowhere is reported here rather than at the first query.

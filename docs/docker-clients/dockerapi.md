@@ -71,7 +71,7 @@ c, err := dockerapi.New(
 | `WithHTTPClient(hc)` | Supply your own `*http.Client`. Useful for an in-process stub in unit tests. |
 | `WithTLSConfig(cfg)` | Trust a daemon's CA explicitly. Without it, the TLS files of the docker context the daemon was found through are used, or else `DOCKER_CERT_PATH` when `DOCKER_TLS_VERIFY` is set. |
 | `WithAPIVersion(v)` | Pin the API version instead of negotiating. `DOCKER_API_VERSION` does the same. |
-| `WithUserAgent(ua)` | Sent on every request. Defaults to `mongotest-dockerapi/1`. |
+| `WithUserAgent(ua)` | Sent on every request. Defaults to `dbtest-dockerapi/1`. |
 | `WithLogger(l)` | One `Debug` record per request, so set the logger to Debug to see them. It takes a `dockerclient.Logger`, such as a `*slog.Logger`; zap, zerolog and logrus work [through their slog handlers](../reference/mongod.md#logging-with-zap-zerolog-or-logrus). By default nothing is logged. |
 
 ## Version negotiation

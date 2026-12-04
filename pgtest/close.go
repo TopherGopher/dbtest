@@ -42,4 +42,4 @@ func closeClients(db *sql.DB, pool *pgxpool.Pool) error {
 // are closing. database/sql closes the Rows of a cancelled context, such as
 // a test's own, in a goroutine of its own, and pgx takes a moment to close a
 // connection whose query was cancelled.
-const heldGrace = 200 * time.Millisecond
+const heldGrace = 1 * time.Second
