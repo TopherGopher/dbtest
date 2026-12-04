@@ -18,6 +18,8 @@ jobs:
     # fetched it, is permanent, and "go get ...@latest" ignores GitHub's flag.
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
+    # The proxy step alone can take about 9 minutes.
+    timeout-minutes: 15
     # Pushing tags needs write access to the repository's contents.
     permissions:
       contents: write

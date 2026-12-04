@@ -10,10 +10,18 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its running run. A run on main is
+# never cancelled: a finished run on main is the record of whether a commit
+# passed, which the release workflow reads.
+concurrency:
+  group: go-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
     - name: Check out code into the Go module directory
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,7 +46,7 @@ jobs:
     # same toolchain line in every go.mod file.
     - name: Check every module pins the Go that CI installs
       run: |
-        for dir in . mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
+        for dir in . .github/tools mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
           want=$(awk '$1 == "toolchain" { print $2 }' "$dir/go.mod")
           got=$(cd "$dir" && go env GOVERSION)
           echo "$dir: go.mod pins ${want:-nothing}, CI runs $got"
@@ -128,6 +136,7 @@ jobs:
   vulnerabilities:
     name: Vulnerabilities
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
     - name: Check out code into the Go module directory
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,6 +165,8 @@ jobs:
   reach:
     name: Reach mongod (${{ matrix.setup }})
     runs-on: ubuntu-latest
+    # A start may pull an image, which can take up to 9 minutes.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -180,6 +191,9 @@ jobs:
   test:
     name: Test (Go ${{ matrix.go || 'pinned in go.mod' }})
     runs-on: ubuntu-latest
+    # The job takes under 10 minutes, but one step may wait 25 minutes on an
+    # image pull, as DBTEST_PULL_TIMEOUT below allows.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
