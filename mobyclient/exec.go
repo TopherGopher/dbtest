@@ -5,9 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
-	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/client"
 
 	"github.com/tophergopher/dbtest/dockerclient"
@@ -21,7 +19,7 @@ func (c *Client) ExecCreate(ctx context.Context, containerID string, cfg dockerc
 	if err != nil {
 		return "", err
 	}
-	if err := cfg.Validate(c.negotiatedVersion(ctx, cfg)); err != nil {
+	if err := cfg.Validate(c.cli.ClientVersion()); err != nil {
 		return "", err
 	}
 	opts := client.ExecCreateOptions{
@@ -38,24 +36,10 @@ func (c *Client) ExecCreate(ctx context.Context, containerID string, cfg dockerc
 	return res.ID, nil
 }
 
-// negotiatedVersion returns the Engine API version this client has
-// negotiated with the daemon, forcing negotiation first when cfg needs it
-// (Env or WorkingDir, each gated by a minimum API version) and it has not
-// happened yet. Every other request already triggers negotiation lazily, so
-// in the common case ExecCreate is not the first call and this costs
-// nothing beyond reading an atomic flag.
-func (c *Client) negotiatedVersion(ctx context.Context, cfg dockerclient.ExecConfig) string {
-	needsVersion := len(cfg.Env) > 0 || cfg.WorkingDir != ""
-	if v := c.cli.ClientVersion(); v != "" || !needsVersion {
-		return v
-	}
-	_, _ = c.cli.Ping(ctx, client.PingOptions{NegotiateAPIVersion: true})
-	return c.cli.ClientVersion()
-}
-
 // ExecStartTo runs a created exec instance, writing its stdout and stderr
 // into the given writers as the process produces them. Either writer may be
-// nil to discard that stream.
+// nil to discard that stream. It returns the context's error when the context
+// ends, and the command may keep running in the container.
 func (c *Client) ExecStartTo(ctx context.Context, execID string, stdout, stderr io.Writer) error {
 	execID, err := dockerclient.CheckID("exec", execID)
 	if err != nil {
@@ -72,22 +56,17 @@ func (c *Client) ExecStartTo(ctx context.Context, execID string, stdout, stderr 
 		return c.mapErr(http.MethodPost, "/exec/"+execID+"/start", err)
 	}
 	defer attached.Close()
-	return demux(stdout, stderr, attached.Reader)
-}
-
-// demux splits the daemon's framed stream into stdout and stderr.
-func demux(stdout, stderr io.Writer, framed io.Reader) error {
-	if _, err := stdcopy.StdCopy(stdout, stderr, framed); err != nil {
-		// stdcopy reports a daemon-side error frame as a plain error with a
-		// fixed prefix; reword it to match the message dockerapi produces
-		// for the same condition, so a caller sees the same text whichever
-		// client is in use.
-		if msg, ok := strings.CutPrefix(err.Error(), "error from daemon in stream: "); ok {
-			return &dockerclient.StreamError{Problem: "the daemon reported an error in the exec stream: " + msg}
-		}
-		return &dockerclient.StreamError{Problem: "reading an exec stream frame", Err: err}
+	// Reading the stream does not watch ctx, so close the connection when
+	// ctx ends to unblock the read.
+	stop := context.AfterFunc(ctx, func() { attached.Close() })
+	defer stop()
+	err = dockerclient.Demux(attached.Reader, stdout, stderr)
+	// The forced close can end the stream as a clean EOF, which would pass
+	// truncated output off as complete.
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	return nil
+	return err
 }
 
 // ExecInspect reports whether an exec instance is still running and, once
@@ -103,10 +82,6 @@ func (c *Client) ExecInspect(ctx context.Context, execID string) (dockerclient.E
 	}
 	return dockerclient.ExecInspect{ID: res.ID, Running: res.Running, ExitCode: res.ExitCode, ContainerID: res.ContainerID}, nil
 }
-
-// execExitWait bounds how long Exec waits for the daemon to report the exit
-// code after the output stream has closed.
-const execExitWait = 5 * time.Second
 
 // Exec runs a command inside a container, waits for it to finish, and
 // returns its output and exit code. A non-zero exit code is reported in the
@@ -125,29 +100,7 @@ func (c *Client) Exec(ctx context.Context, containerID string, cmd ...string) (d
 		return dockerclient.ExecResult{}, err
 	}
 	res := dockerclient.ExecResult{Stdout: out.String(), Stderr: errOut.String()}
-
-	// The daemon can report the process as running for a moment after the
-	// stream closes; poll briefly for the exit code.
-	deadline := time.Now().Add(execExitWait)
-	for {
-		ins, err := c.ExecInspect(ctx, execID)
-		if err != nil {
-			return res, err
-		}
-		if !ins.Running {
-			res.ExitCode = ins.ExitCode
-			return res, nil
-		}
-		if time.Now().After(deadline) {
-			return res, &dockerclient.StreamError{
-				Problem: "exec " + execID + " was still running " + execExitWait.String() + " after its output closed; the process may be detached from its stdio, check it with `docker exec` by hand",
-				Err:     dockerclient.ErrExecUnfinished,
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return res, ctx.Err()
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
+	code, err := dockerclient.WaitExecExit(ctx, c, execID)
+	res.ExitCode = code
+	return res, err
 }

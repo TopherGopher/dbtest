@@ -179,8 +179,8 @@
 //   - ErrDaemonResponse (ResponseError): the daemon's answer could not be
 //     used, or a request that reached it broke off partway.
 //
-//   - ErrStream (StreamError), ErrPull (PullError): an exec stream or a pull
-//     progress stream reported a problem.
+//   - ErrStream (StreamError), ErrPull (PullError): a stream, such as an
+//     exec's output, or a pull's progress reported a problem.
 //
 //   - ErrRateLimited (StatusError or PullError): a registry refused a pull
 //     because too many came from this address or account.

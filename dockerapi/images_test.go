@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -62,6 +63,20 @@ func TestImagePullErrorLineInStream(t *testing.T) {
 	require.True(t, errors.As(err, &pe), "callers can extract the typed PullError")
 	assert.Equal(t, "mongo:nope", pe.Ref, "the reference is carried on the error")
 	assert.Contains(t, err.Error(), "manifest for mongo:nope not found", "the daemon's message is preserved")
+}
+
+func TestImagePullContextEndsDuringTheStream(t *testing.T) {
+	fd, c := newImageClient(t)
+	fd.Handle("POST", "/images/create", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, `{"status":"Pulling from library/mongo","id":"8"}`)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	err := c.ImagePull(ctx, "mongo:8")
+	assert.ErrorIs(t, err, context.DeadlineExceeded, "a pull the context ended must return the context's error")
+	assert.NotErrorIs(t, err, ErrPull, "a pull the context ended is not a failed pull, so the caller is not told to check the image name")
 }
 
 func TestImagePullDrainsWholeStream(t *testing.T) {

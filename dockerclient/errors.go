@@ -42,9 +42,9 @@ var (
 	// used, such as an unexpected status or a body that does not decode, or
 	// when a request that reached the daemon broke off partway.
 	ErrDaemonResponse = errors.New("unexpected response from the docker daemon")
-	// ErrStream is matched when an exec output stream is malformed or the
-	// daemon reported an error inside it.
-	ErrStream = errors.New("exec stream failed")
+	// ErrStream is matched when a stream, such as an exec's output or a
+	// container's log, is malformed or the daemon reported an error inside it.
+	ErrStream = errors.New("stream failed")
 	// ErrPull is matched when the daemon reports a failure inside an image
 	// pull progress stream.
 	ErrPull = errors.New("image pull failed")
@@ -627,8 +627,8 @@ func atoi(s string) (int, bool) {
 	return n, true
 }
 
-// StreamError describes a malformed exec stream, or an error the daemon sent
-// inside one. It matches ErrStream.
+// StreamError describes a malformed stream, such as an exec's output or a
+// container's log, or an error the daemon sent inside one. It matches ErrStream.
 type StreamError struct {
 	Problem string
 	Err     error

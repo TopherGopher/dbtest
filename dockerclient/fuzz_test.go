@@ -1,7 +1,11 @@
 package dockerclient_test
 
 import (
+	"archive/tar"
+	"bytes"
 	"errors"
+	"io"
+	"io/fs"
 	"net/url"
 	"path"
 	"strconv"
@@ -9,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/dockermock"
 )
 
 // These validators stand between caller input and a URL path or a request
@@ -225,6 +230,88 @@ func FuzzCheckDestDir(f *testing.F) {
 		}
 		if again != clean {
 			t.Fatalf("CheckDestDir is not stable: %q -> %q -> %q", dest, clean, again)
+		}
+	})
+}
+
+func FuzzDemux(f *testing.F) {
+	// Well-formed frames, a truncated frame, an unknown stream type and a
+	// daemon error frame.
+	f.Add(append(dockermock.Frame(1, "hello"), dockermock.Frame(2, "warn")...))
+	f.Add(dockermock.Frame(1, "hello")[:10])
+	f.Add(dockermock.Frame(7, "??"))
+	f.Add(dockermock.Frame(3, "container is not running"))
+	f.Add([]byte{})
+	f.Add([]byte{1, 0, 0, 0, 255, 255, 255, 255}) // a header claiming 4 GiB
+	f.Fuzz(func(t *testing.T, stream []byte) {
+		var out, errOut bytes.Buffer
+		err := dockerclient.Demux(bytes.NewReader(stream), &out, &errOut)
+		if err != nil && !errors.Is(err, dockerclient.ErrStream) {
+			t.Fatalf("Demux returned %v, which does not match ErrStream", err)
+		}
+		// A frame header must never make the decoder produce or buffer more
+		// than the bytes it was given.
+		if total := out.Len() + errOut.Len(); total > len(stream) {
+			t.Fatalf("Demux wrote %d bytes from a %d byte stream", total, len(stream))
+		}
+	})
+}
+
+func FuzzValidateAndWriteTar(f *testing.F) {
+	for _, seed := range []struct {
+		name string
+		mode uint32
+		body string
+	}{
+		{"ca.pem", 0o644, "ca"},
+		{"mongo-tls/server.pem", 0o600, "cert"},
+		{"../escape", 0o644, "x"},
+		{"/absolute", 0o644, "x"},
+		{"", 0o644, ""},
+		{"a/../../b", 0o644, "x"},
+		{"dir/", 0o755, ""},
+		{"ok", uint32(fs.ModeDir | 0o755), "x"},
+		// Regression found by this target: a name archive/tar cannot encode
+		// used to pass validation and fail later, mid-upload.
+		{"\x00", 0o644, "0"},
+		{"ca\npem", 0o644, "x"},
+	} {
+		f.Add(seed.name, seed.mode, seed.body)
+	}
+	f.Fuzz(func(t *testing.T, name string, mode uint32, body string) {
+		files := []dockerclient.File{{Name: name, Mode: fs.FileMode(mode), Content: []byte(body)}}
+		if err := dockerclient.ValidateFiles(files); err != nil {
+			if !errors.Is(err, dockerclient.ErrInvalidArgument) {
+				t.Fatalf("dockerclient.ValidateFiles(%q) failed with %v, which does not match dockerclient.ErrInvalidArgument", name, err)
+			}
+			return
+		}
+		var buf bytes.Buffer
+		if err := dockerclient.WriteTar(&buf, files); err != nil {
+			t.Fatalf("WriteTar rejected the file %q that ValidateFiles accepted: %v", name, err)
+		}
+		// Whatever the caller passed, the archive must read back cleanly and
+		// must not be able to place a file outside the destination
+		// directory once the daemon extracts it.
+		tr := tar.NewReader(&buf)
+		for {
+			hdr, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatalf("the archive built from %q is not readable: %v", name, err)
+			}
+			if path.IsAbs(hdr.Name) {
+				t.Fatalf("archive entry %q from input %q is absolute", hdr.Name, name)
+			}
+			joined := path.Join("/dest", hdr.Name)
+			if !strings.HasPrefix(joined, "/dest/") {
+				t.Fatalf("archive entry %q from input %q escapes the destination as %q", hdr.Name, name, joined)
+			}
+			if _, err := io.Copy(io.Discard, tr); err != nil {
+				t.Fatalf("reading entry %q back: %v", hdr.Name, err)
+			}
 		}
 	})
 }

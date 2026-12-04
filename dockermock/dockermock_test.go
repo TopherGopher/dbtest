@@ -3,8 +3,12 @@ package dockermock_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
+	"os"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -231,4 +235,228 @@ func TestDaemonResetForgetsRequests(t *testing.T) {
 	assert.Empty(t, d.Requests(), "Reset forgets recorded requests")
 	require.NoError(t, c.ContainerStart(context.Background(), "abc"), "the daemon still serves after a reset")
 	assert.Len(t, d.Requests(), 1, "recording resumes, and negotiation is not repeated")
+}
+
+func TestFakeCreateWithANameInUseConflicts(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	cfg := dockerclient.ContainerConfig{Image: "mongo:8"}
+	_, _, err := f.ContainerCreate(ctx, "web", cfg)
+	require.NoError(t, err, "the first create with the name")
+
+	_, _, err = f.ContainerCreate(ctx, "web", cfg)
+	assert.ErrorIs(t, err, dockerclient.ErrConflict, "a daemon refuses a name that is in use")
+	assert.Len(t, f.Containers(), 1, "the refused create must not leave a second container")
+}
+
+func TestFakeExecNeedsARunningContainer(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	cfg := dockerclient.ExecConfig{Cmd: []string{"true"}}
+
+	_, err = f.ExecCreate(ctx, id, cfg)
+	assert.ErrorIs(t, err, dockerclient.ErrConflict, "a daemon refuses an exec in a container that is not running")
+	_, err = f.Exec(ctx, id, "true")
+	assert.ErrorIs(t, err, dockerclient.ErrConflict, "Exec is refused the same way")
+
+	require.NoError(t, f.ContainerStart(ctx, id), "start")
+	_, err = f.ExecCreate(ctx, id, cfg)
+	assert.NoError(t, err, "a running container accepts an exec")
+}
+
+func TestFakeAcceptsAContainerNameWhereItAcceptsAnID(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "web", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+
+	require.NoError(t, f.ContainerStart(ctx, "web"), "start by name")
+	info, err := f.ContainerInspect(ctx, "web")
+	require.NoError(t, err, "inspect by name")
+	assert.Equal(t, id, info.ID, "the name must find the container created under it")
+	assert.True(t, info.State.Running, "the start by name must have started that container")
+
+	require.NoError(t, f.ContainerRemove(ctx, "web", dockerclient.RemoveOptions{Force: true}), "remove by name")
+	assert.Empty(t, f.Containers(), "the remove by name must remove that container")
+}
+
+func TestFakeRefusesACancelledContext(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	live := context.Background()
+	id, _, err := f.ContainerCreate(live, "web", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	require.NoError(t, f.ContainerStart(live, id), "start")
+	execID, err := f.ExecCreate(live, id, dockerclient.ExecConfig{Cmd: []string{"true"}})
+	require.NoError(t, err, "exec create")
+	before := f.Containers()
+
+	ctx, cancel := context.WithCancel(live)
+	cancel()
+	calls := map[string]func() error{
+		"ImagePull":    func() error { return f.ImagePull(ctx, "mongo:7") },
+		"ImageInspect": func() error { _, err := f.ImageInspect(ctx, "mongo:8"); return err },
+		"ContainerCreate": func() error {
+			_, _, err := f.ContainerCreate(ctx, "other", dockerclient.ContainerConfig{Image: "mongo:8"})
+			return err
+		},
+		"ContainerStart":   func() error { return f.ContainerStart(ctx, id) },
+		"ContainerRemove":  func() error { return f.ContainerRemove(ctx, id, dockerclient.RemoveOptions{Force: true}) },
+		"ContainerInspect": func() error { _, err := f.ContainerInspect(ctx, id); return err },
+		"ContainerLogsTo":  func() error { return f.ContainerLogsTo(ctx, id, nil, nil) },
+		"ContainerTop":     func() error { _, err := f.ContainerTop(ctx, id); return err },
+		"CopyToContainer": func() error {
+			return f.CopyToContainer(ctx, id, "/tmp", []dockerclient.File{{Name: "a", Content: []byte("a")}})
+		},
+		"CopyArchiveToContainer": func() error { return f.CopyArchiveToContainer(ctx, id, "/tmp", bytes.NewReader(nil)) },
+		"ExecCreate": func() error {
+			_, err := f.ExecCreate(ctx, id, dockerclient.ExecConfig{Cmd: []string{"true"}})
+			return err
+		},
+		"ExecStartTo": func() error { return f.ExecStartTo(ctx, execID, nil, nil) },
+		"ExecInspect": func() error { _, err := f.ExecInspect(ctx, execID); return err },
+		"Exec":        func() error { _, err := f.Exec(ctx, id, "true"); return err },
+	}
+	for name, call := range calls {
+		assert.ErrorIs(t, call(), context.Canceled, "%s must return the context's error", name)
+	}
+	assert.Equal(t, before, f.Containers(), "a cancelled call must change nothing")
+}
+
+func TestFakeHooksMayCallBackIntoTheFake(t *testing.T) {
+	// within fails the test, naming the deadlock, when call does not return.
+	within := func(t *testing.T, call func()) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			call()
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the call did not return: a hook that calls back into the Fake deadlocks it")
+		}
+	}
+	started := func(t *testing.T) (*dockermock.Fake, string) {
+		f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+		id, _, err := f.ContainerCreate(context.Background(), "", dockerclient.ContainerConfig{Image: "mongo:8"})
+		require.NoError(t, err, "create")
+		require.NoError(t, f.ContainerStart(context.Background(), id), "start")
+		return f, id
+	}
+
+	t.Run("ExecFunc", func(t *testing.T) {
+		f, id := started(t)
+		f.ExecFunc = func(string, []string) dockerclient.ExecResult {
+			return dockerclient.ExecResult{Stdout: strconv.Itoa(len(f.Containers()))}
+		}
+		var res dockerclient.ExecResult
+		var err error
+		within(t, func() { res, err = f.Exec(context.Background(), id, "true") })
+		require.NoError(t, err, "exec")
+		assert.Equal(t, "1", res.Stdout, "the hook's answer must come back")
+	})
+	t.Run("Processes", func(t *testing.T) {
+		f, id := started(t)
+		f.Processes = func(dockermock.ContainerState) [][]string {
+			_ = f.Containers()
+			return [][]string{{"1", "mongod"}}
+		}
+		var top dockerclient.Top
+		var err error
+		within(t, func() { top, err = f.ContainerTop(context.Background(), id) })
+		require.NoError(t, err, "top")
+		assert.Equal(t, [][]string{{"1", "mongod"}}, top.Processes, "the hook's rows must come back")
+	})
+}
+
+func TestFakeNameIsFreeAgainAfterRemove(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	cfg := dockerclient.ContainerConfig{Image: "mongo:8"}
+	id, _, err := f.ContainerCreate(ctx, "web", cfg)
+	require.NoError(t, err, "create")
+	require.NoError(t, f.ContainerRemove(ctx, id, dockerclient.RemoveOptions{}), "remove")
+
+	_, _, err = f.ContainerCreate(ctx, "web", cfg)
+	assert.NoError(t, err, "a removed container's name must be free to use again")
+}
+
+func TestFakeRefusedExecLeavesNoExecBehind(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	_, err = f.ExecCreate(ctx, id, dockerclient.ExecConfig{Cmd: []string{"true"}})
+	require.ErrorIs(t, err, dockerclient.ErrConflict, "an exec in a stopped container is refused")
+
+	_, err = f.ExecInspect(ctx, "exec00000002")
+	assert.ErrorIs(t, err, dockerclient.ErrNotFound, "the refused exec must not exist")
+}
+
+func TestFakeKeepsNothingTheCallerCanChange(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	cfg := dockerclient.ContainerConfig{Image: "mongo:8", Cmd: []string{"--a"}, Labels: map[string]string{"k": "v"}}
+	id, _, err := f.ContainerCreate(ctx, "", cfg)
+	require.NoError(t, err, "create")
+	content := []byte("body")
+	require.NoError(t, f.CopyToContainer(ctx, id, "/tmp", []dockerclient.File{{Name: "a", Content: content}}), "copy")
+
+	cfg.Cmd[0], cfg.Labels["k"], content[0] = "--changed", "changed", 'X'
+	got := f.Containers()[0]
+	assert.Equal(t, []string{"--a"}, got.Config.Cmd, "changing the caller's Cmd must not change the container")
+	assert.Equal(t, "v", got.Config.Labels["k"], "changing the caller's Labels must not change the container")
+	assert.Equal(t, "body", string(got.Files["/tmp/a"]), "changing the caller's file content must not change the container")
+}
+
+func TestFakeArchiveReaderMayCallTheFake(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	pr, pw := io.Pipe()
+	go func() {
+		_ = f.Containers() // a producer that calls the Fake while the Fake reads it
+		pw.Close()
+	}()
+	done := make(chan error, 1)
+	go func() { done <- f.CopyArchiveToContainer(ctx, id, "/tmp", pr) }()
+	select {
+	case err := <-done:
+		assert.NoError(t, err, "an empty archive is accepted")
+	case <-time.After(5 * time.Second):
+		t.Fatal("CopyArchiveToContainer did not return: it holds the Fake's lock while it reads the archive")
+	}
+}
+
+func TestFakeStoresReaderBackedFilesAndOnlyFiles(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	disk, err := os.CreateTemp(t.TempDir(), "f")
+	require.NoError(t, err, "temp file")
+	defer disk.Close()
+	_, err = disk.WriteString("skipped|kept")
+	require.NoError(t, err, "fill")
+	_, err = disk.Seek(8, io.SeekStart)
+	require.NoError(t, err, "partly read")
+	files := []dockerclient.File{
+		{Name: "dir/buffer", Reader: bytes.NewBufferString("streamed")},
+		{Name: "dir/file", Reader: disk},
+	}
+	require.NoError(t, f.CopyToContainer(ctx, id, "/tmp", files), "copy reader-backed files")
+	want := map[string][]byte{"/tmp/dir/buffer": []byte("streamed"), "/tmp/dir/file": []byte("kept")}
+	assert.Equal(t, want, f.Containers()[0].Files, "Files must hold exactly the file contents, from the reader's current position, and no directory entries")
+}
+
+func TestFakeLeavesTheReaderUnreadForAMissingContainer(t *testing.T) {
+	f := dockermock.NewFake()
+	buf := bytes.NewBufferString("untouched")
+	err := f.CopyToContainer(context.Background(), "missing", "/tmp", []dockerclient.File{{Name: "a", Reader: buf}})
+	assert.ErrorIs(t, err, dockerclient.ErrNotFound, "a copy to a missing container is not found")
+	assert.Equal(t, 9, buf.Len(), "the reader must not be consumed")
 }

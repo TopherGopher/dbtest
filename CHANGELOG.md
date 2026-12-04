@@ -13,6 +13,25 @@ what to do if it affects you.
   module's `go` line to that minimum at most. CI tests both supported
   releases.
 
+### Files are copied as a stream
+
+- **A `dockerclient.File` can take a `Reader`, so `CopyToContainer` streams a
+  file's contents instead of loading them into memory.** Pass an `*os.File` or
+  a `*bytes.Buffer`. Existing callers that set `Content` need no change.
+- **The size comes from a non-zero `Size`, else the reader's `Len()`, else the
+  rest of a regular file.** Any other reader needs `Size`.
+- **A bad file is refused before anything is sent,** with an error that matches
+  `ErrInvalidArgument`: `Content` and `Reader` both set, a negative `Size`, a
+  `Size` with no `Reader`, or a reader whose size cannot be found.
+- **A reader that yields more or fewer bytes than its size, or fails, gives a
+  `*StreamError` that matches `ErrStream`,** from `CopyToContainer` in both
+  clients.
+- **A reader is read once, so a copy that has started cannot be retried.** A
+  `Read` that blocks forever blocks the copy, because the context cannot
+  interrupt it.
+- **`dockerclient.StreamFiles` runs an upload from a list of files** and does
+  not return until it has stopped reading every `Reader`. Both clients use it.
+
 ### pgtest.Attach gives up on a silent server
 
 - **`pgtest.Attach` gives up on a server that does not answer after 30
@@ -111,6 +130,85 @@ what to do if it affects you.
   `mongotest: cannot connect to MongoDB: ...` (`mongotestv2:` in v2). Match
   with `errors.Is` or `errors.As`, not on a prefix. If you match on the old
   prefix, update it.
+
+### The two Docker clients share their tar writer and exit-code wait
+
+- **`dockerclient.WriteTar(w, files)` builds the tar archive that copies
+  files into a container,** and **`dockerclient.WaitExecExit(ctx, c, execID)`
+  waits for a command's exit code after its output closes.** `dockerapi`
+  and `mobyclient` each had a copy; both now call these. Nothing changes for
+  a caller of either client.
+- **`mobyclient` no longer negotiates the API version inside `ExecCreate`.**
+  This removes dead code: Docker's client always knows its version.
+- **Release order:** `mobyclient` now calls `WriteTar`, `WaitExecExit` and
+  `Demux`, which the last root release lacks. Release the root first, and
+  raise `mobyclient`'s required root version, as the release steps in
+  `docs/project/contributing.md` already do.
+
+### Both Docker clients report failures the same way
+
+- **A context that ends during a pull is the context's error in both clients,**
+  so `errors.Is(err, context.DeadlineExceeded)` is true. `dockerapi` used to
+  report a failed pull, and advise checking the image name. `dockerapi` also
+  returns the context's error now when the context ends while it reads a
+  JSON reply.
+- **A failed `mobyclient` pull holds the daemon's message once,** in
+  `PullError.Message`. Before, `Error()` printed it twice.
+- **`dockerclient.Demux(r, stdout, stderr)` reads the daemon's multiplexed
+  stream,** and both clients use it for `ExecStartTo` and `ContainerLogsTo`.
+  A stream cut off in the middle of a frame is now an `ErrStream` that wraps
+  `io.ErrUnexpectedEOF` with `mobyclient` too. Before, `mobyclient` returned
+  no error and dropped the partial frame.
+- **`dockerapi` reports a failed dial when starting an exec as
+  `dockerclient.ErrConnectionFailed`,** whatever the cause. Before, a cause
+  such as a TLS handshake against a plain HTTP port matched no sentinel.
+- **`ErrStream` now reads "stream failed" and no longer says "exec",** since
+  `Demux` also reads container logs. Match it with `errors.Is`, not by its
+  text.
+- **A daemon error frame in a stream is cut to 64 KiB** in the error message.
+
+### `Conformance` checks a failed pull and a command's result
+
+- **`dockerclienttest.Conformance` checks a failed pull, and the output and
+  exit code of a command.** If you run it against your own implementation
+  with a `dockermock.Fake` behind it, set the Fake's `PullFunc` and
+  `ExecFunc` to `dockerclienttest.TestPullFunc` and
+  `dockerclienttest.TestExecFunc`, as the `dockerclienttest` package doc
+  shows. Without them the suite fails.
+
+### A `dockermock.Fake` hook may call the Fake
+
+- **`ExecFunc` and `Processes`, the hook fields a test sets on a `Fake` to
+  decide what a command or a process list reports, now run without the
+  Fake's lock,** so a hook can call `Containers()` or another method. Before,
+  it deadlocked. `CopyArchiveToContainer` also reads the caller's archive
+  without the lock now.
+- **A `Fake` keeps its own copy of the config and files it is given,** and
+  `Containers()` hands back copies that share nothing with it.
+- **Set a `Fake`'s fields before first use.** Changing one, such as `Health`,
+  while the code under test runs is a data race. The `Fake` doc now says so.
+
+### `dockermock.Fake` answers as a daemon does in four more cases
+
+- **`ContainerCreate` with a name already in use returns an error that
+  matches `dockerclient.ErrConflict`,** and creates no container.
+- **`ExecCreate`, and so `Exec`, in a container that is not running returns
+  an error that matches `dockerclient.ErrConflict`.** A container the Fake
+  created is not running until `ContainerStart`. If a test calls `Exec` on a
+  `Fake` container it never started, call `ContainerStart` first.
+- **Every method that takes a container id also takes its name.**
+- **Every method that takes a context returns the context's error, and
+  changes nothing, when the context is cancelled or past its deadline.**
+- **`dockerclienttest.Conformance` checks all four,** so a client that
+  differs from a daemon in one of them fails it.
+
+### `mobyclient` stops waiting for a command when its context ends
+
+- **With `mobyclient`, `Exec` and `ExecStartTo` now return the context's error
+  soon after the context is cancelled or passes its deadline,** as `dockerapi`
+  does. Before, they waited until the command ended. The command may keep
+  running in the container.
+
 
 
 ### A container for a test in one call

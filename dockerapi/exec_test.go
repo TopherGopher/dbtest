@@ -4,11 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
-	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,20 @@ func TestExecStartTruncatedFrame(t *testing.T) {
 	assert.ErrorIs(t, err, io.ErrUnexpectedEOF, "the underlying cause is an unexpected EOF")
 }
 
+func TestExecStartDialFailureIsAConnectionFailure(t *testing.T) {
+	// The client speaks TLS and the server plain HTTP, so the handshake
+	// fails for a reason no sentinel names. Pinning the API version skips
+	// negotiation, so ExecStartTo goes straight to dialling.
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	c, err := New(WithHost("tcp://"+srv.Listener.Addr().String()), WithTLSConfig(&tls.Config{}), WithAPIVersion("1.44"))
+	require.NoError(t, err, "client construction")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, _, err = c.ExecStart(ctx, "e")
+	assert.ErrorIs(t, err, ErrConnectionFailed, "a failed dial must match ErrConnectionFailed whatever the cause")
+}
+
 func TestExecStartNonUpgradeResponse(t *testing.T) {
 	fd, c := newImageClient(t)
 	fd.Handle("POST", "/exec/{id}/start", func(w http.ResponseWriter, r *http.Request) {
@@ -292,12 +307,4 @@ func TestExecCombinesAndWaitsForExit(t *testing.T) {
 	var invalid *InvalidArgumentError
 	require.ErrorAs(t, err, &invalid, "the error says what was refused")
 	assert.NotEmpty(t, invalid.Fix, "the error shows how to call it")
-}
-
-func TestDemuxEmptyStream(t *testing.T) {
-	var out, errOut bytes.Buffer
-	require.NoError(t, demux(bytes.NewReader(nil), &out, &errOut), "an empty stream is a clean EOF")
-	assert.Empty(t, out.String(), "nothing on stdout")
-	assert.Empty(t, errOut.String(), "nothing on stderr")
-	assert.ErrorIs(t, errors.Unwrap(&StreamError{Err: io.EOF}), io.EOF, "StreamError unwraps its cause")
 }

@@ -1,12 +1,15 @@
 package dockerclient_test
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/dockermock"
 )
 
 // The interface methods are measured by dockerclienttest.Benchmarks, which
@@ -264,6 +267,39 @@ func BenchmarkCheckDestDir(b *testing.B) {
 	for b.Loop() {
 		if _, err := dockerclient.CheckDestDir("/etc/mongo-tls"); err != nil {
 			b.Fatalf("a valid destination must not be rejected: %v", err)
+		}
+	}
+}
+
+func BenchmarkDemux(b *testing.B) {
+	// The multiplexed stream decoder on its own, with stdout and stderr
+	// interleaved in 32 KiB frames.
+	var stream bytes.Buffer
+	payload := strings.Repeat("x", 32<<10)
+	for range 16 {
+		stream.Write(dockermock.Frame(dockermock.StreamStdout, payload))
+		stream.Write(dockermock.Frame(2, "warning\n"))
+	}
+	body := stream.Bytes()
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := dockerclient.Demux(bytes.NewReader(body), io.Discard, io.Discard); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkWriteTar(b *testing.B) {
+	files := []dockerclient.File{
+		{Name: "mongo-tls/server.pem", Mode: 0o644, Content: bytes.Repeat([]byte("x"), 4096)},
+		{Name: "mongo-tls/ca.pem", Mode: 0o644, Content: bytes.Repeat([]byte("y"), 2048)},
+	}
+	b.SetBytes(4096 + 2048)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := dockerclient.WriteTar(io.Discard, files); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

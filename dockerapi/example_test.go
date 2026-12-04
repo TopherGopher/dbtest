@@ -586,7 +586,7 @@ func ExampleStreamError() {
 	}
 	fmt.Println(errors.Is(err, dockerapi.ErrStream))
 	// Output:
-	// the daemon reported an error in the exec stream: container is not running
+	// the daemon reported an error in the stream: container is not running
 	// true
 }
 

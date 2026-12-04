@@ -136,6 +136,7 @@ func ExampleFake_exec() {
 	}
 	ctx := context.Background()
 	id, _, _ := docker.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
+	_ = docker.ContainerStart(ctx, id)
 
 	ok, _ := docker.Exec(ctx, id, "mongosh", "--quiet", "--eval", "1")
 	fmt.Printf("%q %d\n", ok.Stdout, ok.ExitCode)
