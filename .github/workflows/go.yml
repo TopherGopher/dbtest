@@ -188,6 +188,47 @@ jobs:
         SETUP: ${{ matrix.setup }}
       run: .github/reach-setups.sh "$SETUP"
 
+  # Runs the mongod package's integration tests once for each MongoDB version
+  # dbtest supports, with the image for that version. The images come from
+  # this repository's copies on ghcr.io, which the Copy images workflow keeps;
+  # before a version's copy exists, a pull moves on to Docker Hub. Keep the
+  # versions in step with the copy workflow's matrix and pull.CopiedImages.
+  mongod-versions:
+    name: mongod (MongoDB ${{ matrix.mongo }})
+    runs-on: ubuntu-latest
+    # One go test of up to 30 minutes, after a pull that may wait 25.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mongo: ['4.4', '5.0', '6.0', '7.0', '8.0', '8.3', '9.0']
+    env:
+      DBTEST_PULL_TIMEOUT: 25m
+      MONGOTEST_IMAGES: ghcr.io/tophergopher/dbtest/library/mongo:${{ matrix.mongo }},docker.io/library/mongo:${{ matrix.mongo }},public.ecr.aws/docker/library/mongo:${{ matrix.mongo }}
+    steps:
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    - name: Get dependencies
+      run: go mod download
+    # Only a test whose name starts with TestIntegration starts a container,
+    # and only one that names no image and no version follows this job's
+    # version. A test that names its own image or version runs the same image
+    # in every job, so -skip leaves out each one whose name has a part listed
+    # there; the test job runs them. A test that names its image and is
+    # missing from the list only costs extra pulls.
+    - name: Test mongod
+      run: |
+        go test -race -shuffle=on -timeout=30m -run '^TestIntegration' \
+          -skip 'WellKnownImagesStart|AtlasLocal|WithAuthIsEnforced|AReplicaSetWithAuth|DataOnANamedVolume|AStartInAContainer|ContainersStartedTogether|ImageDoesNotExist|LegacyShell' \
+          ./mongod/
+
   test:
     name: Test (Go ${{ matrix.go || 'pinned in go.mod' }})
     runs-on: ubuntu-latest

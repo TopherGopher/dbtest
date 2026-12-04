@@ -217,6 +217,8 @@ from the Actions page.
 - **When a default image changes, or a test needs a new image,** add it to
   the workflow's matrix and to `pull.CopiedImages`. Make the new package
   public after the next run.
+- **When the versions in the `mongod-versions` matrix of `go.yml` change,**
+  the workflow's matrix and `pull.CopiedImages` change with them.
 - **If a job fails,** its log says why its image was not copied. The other
   jobs still copy theirs. Each image is copied from its mirror,
   ECR Public or quay.io. If the mirror still cannot be read or copied from

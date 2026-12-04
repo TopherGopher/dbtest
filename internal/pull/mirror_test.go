@@ -58,6 +58,9 @@ func TestOnlyTheCopiedImagesAreLookedForOnGHCR(t *testing.T) {
 	cases := []struct{ ref, want string }{
 		{"mongo:8.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"},
 		{"mongo:4.4", "ghcr.io/tophergopher/dbtest/library/mongo:4.4"},
+		{"mongo:5.0", "ghcr.io/tophergopher/dbtest/library/mongo:5.0"},
+		{"mongo:8.3", "ghcr.io/tophergopher/dbtest/library/mongo:8.3"},
+		{"mongo:9.0", "ghcr.io/tophergopher/dbtest/library/mongo:9.0"},
 		{"docker.io/library/postgres:17", "ghcr.io/tophergopher/dbtest/library/postgres:17"},
 		{"mongodb/mongodb-atlas-local:8.0", "ghcr.io/tophergopher/dbtest/mongodb/mongodb-atlas-local:8.0"},
 	}

@@ -397,8 +397,9 @@ func TestIntegrationAtlasLocalWouldDieIfGivenMongodFlags(t *testing.T) {
 	assert.Contains(t, []int{126, 127}, info.State.ExitCode, "the exit code of a program that could not be run")
 }
 
-// evalIn runs one mongosh expression inside the container, as its root user
-// when it has one, and returns what it printed.
+// evalIn runs one expression in the container's shell, as its root user when
+// it has one, and returns what it printed. An image before MongoDB 6.0 may
+// have only the legacy shell, which runIn falls back to.
 //
 // It asks once. Start returns a mongod that already answers commands, so a
 // retry here would pass a Start that returned too early.
@@ -423,18 +424,25 @@ func evalAnonymously(t testing.TB, ctx context.Context, docker dockerclient.Clie
 	return runIn(t, ctx, docker, c, "mongosh", "--quiet", "--norc", "--eval", script)
 }
 
-// runIn runs one command inside the container and returns its output.
+// runIn runs one command inside the container and returns its output. A
+// mongosh command runs again as mongo, which takes the same flags, when the
+// image has no mongosh: MongoDB 4.4's images have only the legacy shell.
 func runIn(t testing.TB, ctx context.Context, docker dockerclient.Client, c *mongod.Container, cmd ...string) string {
 	t.Helper()
 	result, err := docker.Exec(ctx, c.ID(), cmd...)
 	require.NoError(t, err, "running a command inside the container must succeed")
+	if cmd[0] == "mongosh" && (result.ExitCode == 126 || result.ExitCode == 127) {
+		return runIn(t, ctx, docker, c, append([]string{"mongo"}, cmd[1:]...)...)
+	}
 	require.Zero(t, result.ExitCode, "the shell must run the expression: %s", strings.TrimSpace(result.Stdout+" "+result.Stderr))
 	return strings.TrimSpace(result.Stdout)
 }
 
 // anonymousListDatabases asks mongod, without credentials, for something only
 // an authenticated user may have, and returns the name of the error or "open".
-const anonymousListDatabases = `try { db.getSiblingDB("admin").runCommand({listDatabases: 1}); "open" } catch (e) { e.codeName }`
+// mongosh throws when refused, but the legacy shell returns the refusal as a
+// reply with ok: 0, so the script reads both.
+const anonymousListDatabases = `try { var r = db.getSiblingDB("admin").runCommand({listDatabases: 1}); r.ok ? "open" : r.codeName } catch (e) { e.codeName }`
 
 // The credentials have to do two things for real: let their holder in, and
 // keep everyone else out. And Start has to return only once the mongod that
