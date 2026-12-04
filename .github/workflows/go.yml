@@ -11,10 +11,10 @@ permissions:
   contents: read
 
 # A newer push to a pull request replaces its running run. A run on main is
-# never cancelled: a finished run on main is the record of whether a commit
-# passed, which the release workflow reads.
+# keyed by its commit, so it is never cancelled: a finished run on main is the
+# record of whether a commit passed, which the release workflow reads.
 concurrency:
-  group: go-${{ github.ref }}
+  group: go-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -188,11 +188,12 @@ jobs:
         SETUP: ${{ matrix.setup }}
       run: .github/reach-setups.sh "$SETUP"
 
-  # Runs the mongod package's integration tests once for each MongoDB version
-  # dbtest supports, with the image for that version. The images come from
-  # this repository's copies on ghcr.io, which the Copy images workflow keeps;
-  # before a version's copy exists, a pull moves on to Docker Hub. Keep the
-  # versions in step with the copy workflow's matrix and pull.CopiedImages.
+  # Runs the mongod package's integration tests once for each MongoDB release
+  # dbtest supports, 4.4 and newer, with the image for that version. The
+  # images come from this repository's copies on ghcr.io, which the Copy
+  # images workflow keeps; before a version's copy exists, a pull moves on to
+  # Docker Hub. Keep the versions in step with the copy workflow's matrix and
+  # pull.CopiedImages.
   mongod-versions:
     name: mongod (MongoDB ${{ matrix.mongo }})
     runs-on: ubuntu-latest
@@ -222,7 +223,7 @@ jobs:
     # version. A test that names its own image or version runs the same image
     # in every job, so -skip leaves out each one whose name has a part listed
     # there; the test job runs them. A test that names its image and is
-    # missing from the list only costs extra pulls.
+    # missing from the -skip list only costs extra pulls.
     - name: Test mongod
       run: |
         go test -race -shuffle=on -timeout=30m -run '^TestIntegration' \
@@ -232,8 +233,8 @@ jobs:
   test:
     name: Test (Go ${{ matrix.go || 'pinned in go.mod' }})
     runs-on: ubuntu-latest
-    # The job takes under 10 minutes, but one step may wait 25 minutes on an
-    # image pull, as DBTEST_PULL_TIMEOUT below allows.
+    # One step may wait 25 minutes on an image pull, as DBTEST_PULL_TIMEOUT
+    # below allows.
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -270,7 +271,11 @@ jobs:
         # which changes only when a reviewed change edits that line.
         go-version: ${{ matrix.go }}
         go-version-file: go.mod
+    # Its outcome is success only if the checkout and Go setup before it
+    # passed, because a step after a failure is skipped. The test steps below
+    # that run after a failure check it.
     - name: Get dependencies
+      id: deps
       run: go mod download
 
     # The tests of the reaper, which removes containers when a test run is
@@ -305,38 +310,38 @@ jobs:
         mv merged.out coverage.out
 
     # Each module's test step runs even when an earlier one failed, so one
-    # failing module does not hide the rest. A cancelled run still stops. The
-    # coverage steps at the end have no such condition, so any failure skips
-    # them.
+    # failing module does not hide the rest. A cancelled run, or a failed
+    # setup, still stops them. The coverage steps at the end have no such
+    # condition, so any failure skips them.
     - name: Test mongotest
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./mongotest
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test mongotestv2
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./mongotestv2
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     # mobyclient's conformance and benchmark suites are the same ones
     # dockerapi runs.
     - name: Test mobyclient
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./mobyclient
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test exporter
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./exporter
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test the exporter's old path
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./mongotest/exporter
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test pgtest
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./pgtest
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 

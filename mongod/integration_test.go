@@ -426,7 +426,8 @@ func evalAnonymously(t testing.TB, ctx context.Context, docker dockerclient.Clie
 
 // runIn runs one command inside the container and returns its output. A
 // mongosh command runs again as mongo, which takes the same flags, when the
-// image has no mongosh: MongoDB 4.4's images have only the legacy shell.
+// image has no mongosh: MongoDB 4.4's images have only the legacy shell. This
+// is the fallback runShell in exec.go makes, on the same exit codes.
 func runIn(t testing.TB, ctx context.Context, docker dockerclient.Client, c *mongod.Container, cmd ...string) string {
 	t.Helper()
 	result, err := docker.Exec(ctx, c.ID(), cmd...)
