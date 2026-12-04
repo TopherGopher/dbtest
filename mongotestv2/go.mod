@@ -7,7 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/stretchr/testify v1.12.1
 	github.com/tophergopher/dbtest v0.4.0
-	go.mongodb.org/mongo-driver/v2 v2.10.0
+	go.mongodb.org/mongo-driver/v2 v2.10.1
 )
 
 require (
