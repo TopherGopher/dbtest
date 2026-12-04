@@ -78,12 +78,12 @@ var atlasLocalStarts = make(chan struct{}, 1)
 // Local: it runs several programs as it starts, so starts at once each take
 // far longer than one alone, and can pass the start timeout on a busy machine.
 func startImage(ctx context.Context, image mongod.MongoImage, opts mongod.Options) (*mongod.Container, error) {
-	if image == atlasLocalImage {
+	if image.Repository == atlasLocalImage.Repository {
 		select {
 		case atlasLocalStarts <- struct{}{}:
 			defer func() { <-atlasLocalStarts }()
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, fmt.Errorf("waiting for another test's Atlas Local start: %w", ctx.Err())
 		}
 	}
 	return mongod.StartWithOptions(ctx, opts.WithMongoImage(image))

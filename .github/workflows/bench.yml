@@ -145,7 +145,10 @@ jobs:
         EVENT: ${{ github.event_name }}
         RESULTS: ${{ runner.temp }}/results
       run: |
-        benchstat() { (cd .github/tools && go tool benchstat -filter '.unit:allocs/op' "$@"); }
+        # -ignore cpu keeps this commit and the base branch in one table when
+        # their jobs ran on different CPU models. Allocations do not depend on
+        # the model.
+        benchstat() { (cd .github/tools && go tool benchstat -ignore cpu -filter '.unit:allocs/op' "$@"); }
         {
           echo "### Allocations per operation"
           for m in root mobyclient; do

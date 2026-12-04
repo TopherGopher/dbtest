@@ -20,8 +20,8 @@ import (
 // a new hostname.
 //
 // Serial: Stop gives the daemon a second to report that mongod has exited,
-// and a daemon busy with other tests' containers can take longer, which logs
-// the warning this test forbids.
+// and a daemon busy with this package's parallel tests can take longer,
+// which logs the warning this test forbids.
 func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
 	official := mongod.DefaultOptions().WithMongoImage(officialImage)
 	cases := []struct {
