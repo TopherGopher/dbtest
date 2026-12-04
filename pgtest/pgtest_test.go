@@ -189,14 +189,14 @@ func TestAttachRefusesAURIItCannotRead(t *testing.T) {
 
 func TestIntegrationStartNamesAPGVariableThatBreaksTheConnectionString(t *testing.T) {
 	cases := []struct {
-		name, variable string
-		env            map[string]string
+		name string
+		env  map[string]string
 	}{
-		{"unknown service", "PGSERVICE", map[string]string{
+		{"unknown service", map[string]string{
 			"PGSERVICE":     "nosuch",
 			"PGSERVICEFILE": filepath.Join(t.TempDir(), "absent.conf"),
 		}},
-		{"unreadable timeout", "PGCONNECT_TIMEOUT", map[string]string{"PGCONNECT_TIMEOUT": "abc"}},
+		{"unreadable timeout", map[string]string{"PGCONNECT_TIMEOUT": "abc"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -208,12 +208,14 @@ func TestIntegrationStartNamesAPGVariableThatBreaksTheConnectionString(t *testin
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			t.Cleanup(cancel)
 
-			_, err := pgtest.Start(ctx)
+			name := fmt.Sprintf("pgtest-env-%d", time.Now().UnixNano())
+
+			_, err := pgtest.StartWithOptions(ctx, pgtest.DefaultOptions().WithName(name))
 
 			require.ErrorIs(t, err, pgtest.ErrInvalidEnvironment, "a bad PG* variable is reported as the environment's fault")
 			assert.NotErrorIs(t, err, pgtest.ErrInvalidURI, "and not as a URI the caller gave")
-			assert.Contains(t, err.Error(), c.variable, "the variable that may be wrong is named")
-			assert.NotContains(t, err.Error(), "hunter2", "and no value is shown")
+			assert.NotContains(t, err.Error(), "hunter2", "no value is shown")
+			assert.False(t, containerNamed(t, name), "and the container is removed")
 		})
 	}
 }

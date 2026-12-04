@@ -121,15 +121,18 @@ CI service container, and starts nothing. Its instance has no container, and
 ```
 
 An empty URI, or one pgx cannot read, is refused with `ErrInvalidURI`, which
-matches `ErrNotConnected` too, as it does in `mongotest`. pgx
+matches `ErrNotConnected` too, as it does in `mongotest`, so one
+`errors.Is(err, ErrNotConnected)` check covers both packages. pgx also reads
+the `PG*` variables, so a valid URI can be refused because of one. pgx
 would otherwise fill an empty one in from the `PG*` environment variables,
 so an unset `DATABASE_URL` would point the tests at whatever server those
 name. pgx still fills in anything a URI leaves out, such as the password,
 from those variables, `~/.pgpass` and `pg_service.conf`, as libpq does.
 
-A server that does not answer ends each attempt after 30 seconds, the same
-wait as `mongotest.Attach`. Set `connect_timeout` in the URI, or
-`PGCONNECT_TIMEOUT`, to change it, or give `ctx` a deadline to end it sooner.
+A server that does not answer is given up on after 30 seconds, the same wait
+as `mongotest.Attach`. `connect_timeout` in the URI, or `PGCONNECT_TIMEOUT`,
+replaces that, and `ctx` can end the wait sooner. A `connect_timeout` of 0,
+which libpq reads as no limit, gets the 30 seconds here.
 
 For `DatabaseFor`, the role in the URI needs the `CREATEDB` privilege, and
 the server must be PostgreSQL 13 or later.
@@ -138,9 +141,9 @@ the server must be PostgreSQL 13 or later.
 
 | Identifier | Meaning |
 | --- | --- |
-| `ErrNotConnected` | A client could not connect to the server. |
-| `ErrInvalidURI` | `Attach` was given a URI that is empty or that pgx cannot read. It matches `ErrNotConnected` too. |
-| `ErrInvalidEnvironment` | `Start` could not read the container's connection string, because a `PG*` environment variable holds a value pgx cannot use. The message names the variables that are set, never their values. |
+| `ErrNotConnected` | A client could not connect to the server. `ErrInvalidURI` matches it too, and a retry will not fix that case. |
+| `ErrInvalidURI` | `Attach` was given a URI that is empty or that pgx cannot read, or that a `PG*` variable makes pgx refuse. It matches `ErrNotConnected` too. |
+| `ErrInvalidEnvironment` | `Start` could not read the container's connection string, which is always valid, so a `PG*` variable pgx also reads holds a value it cannot use. The message lists the variables that are set, never their values. |
 | `ErrConnectionsHeld` | Connections were still in use when the clients were closed. |
 
 `Start` and `StartWithOptions` also return the

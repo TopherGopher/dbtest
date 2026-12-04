@@ -122,10 +122,11 @@ func RunWithOptions(tb testing.TB, opts Options) *Instance {
 // Attach connects to a PostgreSQL server that is already running, such as a
 // CI service container. Its instance has no container, and Stop only closes
 // the clients. Like libpq, pgx fills in what the URI leaves out from the PG*
-// variables, ~/.pgpass and pg_service.conf. A server that does not answer
-// ends each attempt after 30 seconds, or after the connect_timeout the URI or
-// PGCONNECT_TIMEOUT sets, or when ctx ends, if that is sooner. DatabaseFor
-// needs PostgreSQL 13 or later.
+// variables, ~/.pgpass and pg_service.conf. A server that does not answer is
+// given up on after 30 seconds. connect_timeout in the URI, or
+// PGCONNECT_TIMEOUT, replaces that, and ctx can end the wait sooner. A
+// connect_timeout of 0, which libpq reads as no limit, gets the 30 seconds.
+// DatabaseFor needs PostgreSQL 13 or later.
 func Attach(ctx context.Context, uri string) (*Instance, error) {
 	// pgx would fill a blank URI in from the environment.
 	if strings.TrimSpace(uri) == "" {

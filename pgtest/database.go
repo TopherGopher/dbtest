@@ -58,16 +58,25 @@ func (inst *Instance) DatabaseFor(tb testing.TB) *Database {
 	ctx, cancel := context.WithTimeout(tb.Context(), databaseTimeout)
 	defer cancel()
 	d := &Database{name: databaseName(tb.Name())}
-	// Registered first: a create that times out can still finish on the
-	// server, and the drop is harmless when no database was made.
+	// Registered first, because a create that times out on the client can
+	// still be running on the server. The drop is harmless when no database
+	// was made, but a create still running can finish after it.
+	var createErr error
 	tb.Cleanup(func() {
 		tb.Helper()
-		if err := inst.release(d); err != nil {
+		err := inst.release(d)
+		switch {
+		case err == nil:
+		case createErr != nil:
+			// The test has already failed with the create's error, so a drop
+			// that failed too, as it does with the server gone, is only logged.
+			tb.Log(err)
+		default:
 			tb.Error(err)
 		}
 	})
-	if _, err := inst.Pool.Exec(ctx, "CREATE DATABASE "+quote(d.name)); err != nil {
-		tb.Fatalf("pgtest: cannot create a database for the test: %v%s", err, createAdvice(err))
+	if _, createErr = inst.Pool.Exec(ctx, "CREATE DATABASE "+quote(d.name)); createErr != nil {
+		tb.Fatalf("pgtest: cannot create a database for the test: %v%s", createErr, createAdvice(createErr))
 	}
 	config := inst.config.Copy()
 	config.ConnConfig.Database = d.name
