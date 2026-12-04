@@ -472,7 +472,7 @@ func imageFromEnv() (MongoImage, error) {
 	}
 	image, err := parseImage(EnvImage, ref)
 	if errors.Is(err, ErrEmptyImage) {
-		// Only spaces. ErrEmptyImage names WithImage, which nobody called.
+		// Only spaces. Say so in the variable's own words.
 		return MongoImage{}, environmentError(EnvImage, ref, err)
 	}
 	return image, err

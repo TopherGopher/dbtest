@@ -62,6 +62,11 @@ func invalidImage(source, ref string) error {
 		fix: `Write [registry/]repository[:tag] in lower case, such as "postgres:17-alpine", or only a version such as "17"`}
 }
 
+func versionWithV(source, ref string) error {
+	return &optionError{option: source, problem: strconv.Quote(ref) + " is not a version, because it starts with a v",
+		fix: `Write it without the v, such as "17"`}
+}
+
 func invalidPort(port int) error {
 	return &optionError{option: "WithPort", problem: strconv.Itoa(port) + " is not a port number",
 		fix: "Pass a port from 1 to 65535, or leave the option out to let the daemon choose"}

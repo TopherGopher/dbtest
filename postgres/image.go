@@ -17,6 +17,9 @@ func parseImage(source, ref string) (string, error) {
 	if ref == "" {
 		return "", ErrEmptyImage
 	}
+	if isVersionWithV(ref) {
+		return "", versionWithV(source, ref)
+	}
 	image := ref
 	if isLoneVersion(ref) {
 		image = officialRepository + ":" + ref
@@ -25,6 +28,13 @@ func parseImage(source, ref string) (string, error) {
 		return "", invalidImage(source, ref)
 	}
 	return image, nil
+}
+
+// isVersionWithV reports whether a reference is one word that starts with a
+// v and a digit, such as "v17". It is a version written as Go modules write
+// them, which no official image's name is.
+func isVersionWithV(ref string) bool {
+	return !strings.ContainsAny(ref, "/:@") && len(ref) > 1 && ref[0] == 'v' && ref[1] >= '0' && ref[1] <= '9'
 }
 
 // isLoneVersion reports whether a reference is a tag and nothing else: one

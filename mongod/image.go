@@ -175,7 +175,8 @@ func (m MongoImage) is(repository string) bool {
 //	"localhost:5000/team/mongo:8"            a registry with a port
 //	"mongo@sha256:..."                       pinned by digest
 //
-// A lone word is a version if it starts with a digit or is "latest".
+// A lone word is a version if it starts with a digit or is "latest". One that
+// starts with "v" and a digit, such as "v8", is refused: write "8".
 func ParseMongoImage(ref string) (MongoImage, error) {
 	return parseImage("ParseMongoImage", ref)
 }
@@ -185,7 +186,7 @@ func ParseMongoImage(ref string) (MongoImage, error) {
 func parseImage(source, ref string) (MongoImage, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return MongoImage{}, ErrEmptyImage
+		return MongoImage{}, emptyImage(source)
 	}
 	image, reason := splitReference(ref)
 	if reason != nil {
@@ -201,6 +202,8 @@ func splitReference(ref string) (MongoImage, error) {
 	switch {
 	case strings.Contains(ref, "://"):
 		return MongoImage{}, errImageHasScheme
+	case isVersionWithV(ref):
+		return MongoImage{}, errLeadingV
 	case isLoneVersion(ref):
 		return loneVersion(ref)
 	}
@@ -240,6 +243,16 @@ func (m MongoImage) qualified() MongoImage {
 		m.Repository = officialNamespace + m.Repository
 	}
 	return m
+}
+
+// isVersionWithV reports whether a reference is one word that starts with a
+// v and a digit, such as "v8". It is a version written as Go modules write
+// them, which no official image's name is.
+func isVersionWithV(ref string) bool {
+	if strings.ContainsAny(ref, "/:@") {
+		return false
+	}
+	return len(ref) > 1 && ref[0] == 'v' && isDigit(rune(ref[1]))
 }
 
 // isLoneVersion reports whether a reference is a version and nothing else.

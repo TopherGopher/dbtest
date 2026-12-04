@@ -32,6 +32,7 @@ func TestTheImageAStartRuns(t *testing.T) {
 			want: "public.ecr.aws/docker/library/postgres:18"},
 		{name: "a lone version from the variable", opts: postgres.DefaultOptions(), fromEnv: "16", want: "docker.io/library/postgres:16"},
 		{name: "a variable of only spaces is unset", opts: postgres.DefaultOptions(), fromEnv: "  ", want: "docker.io/library/postgres:18"},
+		{name: "a name that only starts like a version", opts: postgres.DefaultOptions().WithImage("vault"), want: "vault"},
 		{name: "an option wins outright over the variable", opts: postgres.DefaultOptions().WithImage("17"), fromEnv: "mirror.corp.example/postgres",
 			want: "docker.io/library/postgres:17"},
 	}
@@ -84,6 +85,7 @@ func TestOptionsThatCannotWorkAreRefused(t *testing.T) {
 		{name: "an image that is not a reference", opts: postgres.DefaultOptions().WithImage("Postgres:17")},
 		{name: "an image with a scheme", opts: postgres.DefaultOptions().WithImage("https://docker.io/postgres")},
 		{name: "a version docker cannot use as a tag", opts: postgres.DefaultOptions().WithImage("17+1")},
+		{name: "a version written with a leading v", opts: postgres.DefaultOptions().WithImage("v17")},
 		{name: "an empty host address", opts: postgres.DefaultOptions().WithHostIP(""), matches: postgres.ErrEmptyHostIP},
 		{name: "a port above the range", opts: postgres.DefaultOptions().WithPort(70000)},
 		{name: "a negative port", opts: postgres.DefaultOptions().WithPort(-1)},

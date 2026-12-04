@@ -194,6 +194,7 @@ func TestOptionsThatCannotWorkAreRefused(t *testing.T) {
 		{name: "a negative pull timeout", opts: mongod.DefaultOptions().WithPullTimeout(-time.Second), want: dockerclient.ErrInvalidArgument},
 		{name: "an empty image", opts: mongod.DefaultOptions().WithImage(""), want: mongod.ErrEmptyImage},
 		{name: "an image docker would refuse", opts: mongod.DefaultOptions().WithImage("Mongo:8"), want: dockerclient.ErrInvalidArgument},
+		{name: "a version written with a leading v", opts: mongod.DefaultOptions().WithImage("v8"), want: dockerclient.ErrInvalidArgument},
 		{name: "an empty host", opts: mongod.DefaultOptions().WithHostIP(""), want: mongod.ErrEmptyHostIP},
 		{name: "a bare version for the community image",
 			opts: mongod.DefaultOptions().WithMongoImage(mongod.ImageCommunity.WithVersion("8")), want: mongod.ErrNoSuchVersion},

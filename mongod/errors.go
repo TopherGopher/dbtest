@@ -108,13 +108,28 @@ type optionError struct {
 	option  string // the option or variable at fault, such as "WithAuth"
 	problem string
 	fix     string
+	// alias is a sentinel this error also matches, when it names another
+	// option than the sentinel's own.
+	alias error
 }
 
 func (e *optionError) Error() string {
 	return "mongod: " + e.option + ": " + e.problem + ". " + e.fix
 }
 
-func (e *optionError) Is(target error) bool { return target == dockerclient.ErrInvalidArgument }
+func (e *optionError) Is(target error) bool {
+	return target == dockerclient.ErrInvalidArgument || (e.alias != nil && target == e.alias)
+}
+
+// emptyImage reports an empty reference given to the function or variable
+// source. It names source, and matches ErrEmptyImage, which names WithImage.
+func emptyImage(source string) error {
+	if source == "WithImage" {
+		return ErrEmptyImage
+	}
+	return &optionError{option: source, problem: "the reference is empty",
+		fix: `Pass one such as "mongo:8"`, alias: ErrEmptyImage}
+}
 
 // Why a reference cannot name an image, inside the error that says where
 // the reference came from.
@@ -125,6 +140,8 @@ var (
 		`such as "mongo:8" or "mirror.corp.example/mongo:8", or only a version such as "8.0"`)
 	errNotAVersion = errors.New("it is not a version docker can use as a tag. " +
 		`Write one such as "8", "8.0.30" or "8.0-ubi9"`)
+	errLeadingV = errors.New("it is not a version, because it starts with a v. " +
+		`Write it without the v, such as "8.0"`)
 )
 
 // imageRefError reports a reference that cannot name an image. It matches
