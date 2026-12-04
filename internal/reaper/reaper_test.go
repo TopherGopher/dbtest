@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -147,6 +148,30 @@ func TestATeardownThatPanicsIsReportedAndTheRestStillRun(t *testing.T) {
 	require.ErrorAs(t, err, &failed, "the panic is one container's failure, not the end of the process")
 	assert.Equal(t, "panics", failed.Name, "and it names the container that may be left")
 	assert.ErrorIs(t, err, errPanicked, "saying that its removal panicked")
+	assert.True(t, removed, "the other container is removed all the same")
+	registered, running := outstanding()
+	assert.Zero(t, registered+running, "nothing is left counted as in progress")
+}
+
+func TestATeardownThatEndsItsGoroutineIsReported(t *testing.T) {
+	resetForTest(t)
+	removed := false
+	Register("exits", func(context.Context) error { runtime.Goexit(); return nil }, nil)
+	Register("fine", func(context.Context) error { removed = true; return nil }, nil)
+	result := make(chan error, 1)
+
+	go func() { result <- Reap(context.Background()) }()
+
+	var err error
+	select {
+	case err = <-result:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "Reap did not return after a teardown ended its goroutine")
+	}
+	var failed *TeardownError
+	require.ErrorAs(t, err, &failed, "the exit is one container's failure")
+	assert.Equal(t, "exits", failed.Name, "and it names the container that may be left")
+	assert.ErrorIs(t, err, errExited, "saying that its teardown never returned")
 	assert.True(t, removed, "the other container is removed all the same")
 	registered, running := outstanding()
 	assert.Zero(t, registered+running, "nothing is left counted as in progress")

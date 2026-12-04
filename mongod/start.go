@@ -83,6 +83,7 @@ func (c *Container) readyMessage() string {
 
 // pullingMessage is logged before a pull, at a level a first-time user sees:
 // a pull can take minutes, and without it a first run looks like a hang.
+// Without WithLogger, only Run writes it, to the test's log.
 const pullingMessage = "The Docker daemon does not have this image yet, so it is being pulled. That happens once and can take a few minutes."
 
 // PullImage makes sure the daemon has the image a start with these options
@@ -118,8 +119,10 @@ func PullImage(ctx context.Context, opts Options) error {
 
 // ReapRunningContainers removes every container this module started in this
 // process that has not been stopped, PostgreSQL's included. Call it after
-// m.Run in TestMain so a run leaves nothing behind. After [DisableSignalHandler], it is the only
-// thing that removes a container nobody stopped.
+// m.Run in TestMain so a run leaves nothing behind. After
+// [DisableSignalHandler], it is the only thing that removes a container
+// nobody stopped. If ctx has already ended, it still tries for up to 30
+// seconds, so a shutdown can pass a context that a signal has cancelled.
 //
 // Every removal is attempted, all at the same time, even if one fails. The
 // error matches [ErrReap], and is a [ReapError] with an entry for each
@@ -131,7 +134,7 @@ func PullImage(ctx context.Context, opts Options) error {
 //			log.Printf("remove %s by hand: %v", failed.Name, failed.Err)
 //		}
 //	}
-func ReapRunningContainers(ctx context.Context) error { return reaper.Reap(ctx) }
+func ReapRunningContainers(ctx context.Context) error { return container.ReapAll(ctx) }
 
 // DisableSignalHandler stops this module from removing containers on
 // SIGINT or SIGTERM and then ending the process, which would skip a
@@ -150,6 +153,12 @@ func DisableSignalHandler() { reaper.Disable() }
 // many containers are starting, not how many are running. A start beyond
 // the limit waits for another to return. The wait counts against the
 // context passed to the start, not against the start timeout.
+//
+// A start that has to pull its image holds one of the limited start slots
+// while it pulls, which can take minutes, and other starts wait behind it.
+// Call [PullImage] in TestMain, so the daemon has the images before any
+// test starts, or give the start's context a deadline that allows for the
+// pull.
 //
 // Call it before the first start, for example in TestMain. Starts already
 // running or waiting when it is called keep the old limit. A test that
@@ -224,6 +233,9 @@ func (c *Container) afterRemove() func() {
 func (c *Container) pullFor(cfg config) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, image string) (string, error) {
 		c.logger.Info(pullingMessage, "image", image)
+		if cfg.pullNotice != nil {
+			cfg.pullNotice(image)
+		}
 		pulled, err := pullShared(ctx, c.docker, image, cfg, true)
 		if err != nil {
 			return "", &StartError{Op: OpPullImage, Name: c.Name(), Image: image, Err: err}

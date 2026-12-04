@@ -81,6 +81,9 @@ type Options struct {
 	labels       map[string]string
 	logger       dockerclient.Logger
 	docker       dockerclient.Client
+	// pullNotice, if set, is told the image when a start begins a pull. Run
+	// sets it to write to the test's log when the caller set no logger.
+	pullNotice func(image string)
 	// findNetwork replaces hostaddr.FindSharedNetwork, and networkPort the
 	// port dialled on a shared network, for a test that describes a start
 	// made inside a container.

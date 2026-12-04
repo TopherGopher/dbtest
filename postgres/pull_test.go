@@ -139,6 +139,7 @@ func TestAPullThatRunsOutOfTimeSaysSo(t *testing.T) {
 		m.ImagePullFunc = pullForever
 		_, err := start(t, m, opts)
 		assertPullTimedOut(t, err)
+		assert.NotErrorIs(t, err, postgres.ErrNotReady, "the caller's context is live, so the pull timeout is the advice")
 	})
 	t.Run("in PullImage", func(t *testing.T) {
 		m := pullMock(t)
@@ -146,6 +147,27 @@ func TestAPullThatRunsOutOfTimeSaysSo(t *testing.T) {
 		err := postgres.PullImage(context.Background(), opts.WithDocker(m))
 		assertPullTimedOut(t, err)
 	})
+}
+
+// When the caller's context ends during a pull, the start is not ready, as
+// at every other step.
+func TestTheCallersContextEndsAPullBeforeThePullTimeout(t *testing.T) {
+	m := pullMock(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.ImagePullFunc = func(pullCtx context.Context, _ string) error {
+		cancel()
+		<-pullCtx.Done()
+		return pullCtx.Err()
+	}
+
+	_, err := postgres.StartWithOptions(ctx, postgres.DefaultOptions().WithDocker(m).WithPullTimeout(time.Hour))
+
+	require.ErrorIs(t, err, context.Canceled, "the caller cancelling ends the pull at once")
+	assert.NotErrorIs(t, err, context.DeadlineExceeded, "and it is not reported as the pull timeout running out")
+	assert.ErrorIs(t, err, postgres.ErrNotReady, "a start whose context ended is not ready, whichever step it was in")
+	var failed *postgres.StartError
+	require.ErrorAs(t, err, &failed, "the pull's own failure is inside")
+	assert.Equal(t, postgres.OpPullImage, failed.Op, "and says the pull is where it ended")
 }
 
 // assertPullTimedOut checks the error of a pull cut short by its timeout.

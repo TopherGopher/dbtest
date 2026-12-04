@@ -68,3 +68,49 @@ func TestRunReportsAContainerThatCouldNotBeRemoved(t *testing.T) {
 
 	assert.ErrorIs(t, tb.failure(), refused, "the test fails with why the container stayed")
 }
+
+// A first run pulls for minutes, so with no logger the test's own log says so.
+func TestRunTellsTheTestsLogThatItIsPullingWhenNoLoggerIsSet(t *testing.T) {
+	t.Setenv(mongod.EnvImages, "") // CI sets it for the integration tests
+	m, _ := readyMock(t)
+	missingUntilPulled(m)
+	m.HostFunc = t.Name // no other test shares this daemon's pull
+	tb := &testStandIn{TB: t}
+
+	inGoroutine(func() { mongod.RunWithOptions(tb, mongod.DefaultOptions().WithDocker(m)) })
+	t.Cleanup(tb.end)
+
+	require.False(t, tb.Failed(), "the start succeeds")
+	require.Len(t, tb.logged, 1, "the pull is announced once, and nothing else is logged")
+	assert.Contains(t, tb.logged[0], "docker.io/library/mongo:8.0", "naming the image")
+}
+
+// A caller who set a logger gets every line there, and the test's log stays
+// as it was.
+func TestRunLeavesTheTestsLogAloneWhenALoggerIsSet(t *testing.T) {
+	t.Setenv(mongod.EnvImages, "") // CI sets it for the integration tests
+	m, _ := readyMock(t)
+	missingUntilPulled(m)
+	m.HostFunc = t.Name // no other test shares this daemon's pull
+	tb := &testStandIn{TB: t}
+	logger := &levelLogger{}
+
+	inGoroutine(func() { mongod.RunWithOptions(tb, mongod.DefaultOptions().WithDocker(m).WithLogger(logger)) })
+	t.Cleanup(tb.end)
+
+	require.False(t, tb.Failed(), "the start succeeds")
+	assert.Empty(t, tb.logged, "nothing goes to the test's log")
+	assert.NotEmpty(t, logger.at("info"), "the logger gets the pulling line")
+}
+
+// An image the daemon has needs no pull, so there is nothing to announce.
+func TestRunSaysNothingToTheTestsLogWhenTheImageIsPresent(t *testing.T) {
+	m, _ := readyMock(t)
+	tb := &testStandIn{TB: t}
+
+	inGoroutine(func() { mongod.RunWithOptions(tb, mongod.DefaultOptions().WithDocker(m)) })
+	t.Cleanup(tb.end)
+
+	require.False(t, tb.Failed(), "the start succeeds")
+	assert.Empty(t, tb.logged, "nothing goes to the test's log")
+}

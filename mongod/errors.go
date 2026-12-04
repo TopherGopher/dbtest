@@ -301,9 +301,10 @@ const (
 
 // StartError says which step of a start failed. Op is one of OpPullImage,
 // OpCreate, OpCopyKeyFile, OpTLSCertificate, OpStart, OpInspect,
-// OpCheckLogin and OpInitiate. Name is the container, empty for a pull by PullImage. Image is
-// the image reference and Err the cause. If the start timeout cut a step
-// short, its StartError is the LastErr of a [NotReadyError].
+// OpCheckLogin and OpInitiate. Name is the container, empty for a pull by
+// PullImage. Image is the image reference and Err the cause. If the start
+// timeout or the caller's context cut a step short, its StartError is the
+// LastErr of a [NotReadyError].
 type StartError = container.StartError
 
 // pullTimeoutError is a pull the pull timeout cut short, with what a caller

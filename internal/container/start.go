@@ -38,7 +38,8 @@ type Spec struct {
 
 	// Pull fetches an image the daemon does not have, under its own
 	// timeout, and returns the reference to create the container from. Its
-	// error is returned as it is.
+	// error is returned as it is, or as the LastErr of a NotReadyError if ctx
+	// has ended.
 	Pull func(ctx context.Context, image string) (ref string, err error)
 	// BeforeStart runs between create and start, with the image reference
 	// the container was created from. Its error is returned as it is, or as
@@ -174,12 +175,26 @@ func (s *start) createOrPull(ctx context.Context) (time.Time, error) {
 		return deadline, err
 	}
 	pulled, err := s.spec.Pull(ctx, request.Image)
+	if cutShortByContext(ctx, err) {
+		return deadline, s.notReady(ctx, ctx.Err(), err)
+	}
 	if err != nil {
 		return deadline, err
 	}
 	request.Image = pulled
 	s.ref = pulled
 	return s.createWithin(ctx, request)
+}
+
+// cutShortByContext reports whether err is a step's failure because ctx
+// ended. A refusal that came just before ctx ended is not one.
+func cutShortByContext(ctx context.Context, err error) bool {
+	switch {
+	case err == nil, ctx.Err() == nil:
+		return false
+	default:
+		return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	}
 }
 
 // createWithin creates the container inside the start timeout, and returns
@@ -190,11 +205,11 @@ func (s *start) createWithin(ctx context.Context, request dockerclient.Container
 	deadline := time.Now().Add(s.spec.StartTimeout)
 	bounded, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	err := s.c.create(bounded, request)
+	sent, err := s.c.create(bounded, request)
 	if err == nil {
 		return deadline, nil
 	}
-	if bounded.Err() != nil {
+	if sent && bounded.Err() != nil {
 		s.removeUnconfirmed(ctx)
 	}
 	failed := &StartError{Op: OpCreate, Name: s.c.name, Image: request.Image, Err: err}
@@ -204,9 +219,12 @@ func (s *start) createWithin(ctx context.Context, request dockerclient.Container
 // removeUnconfirmed removes, by name, a container whose creation was cut
 // short: the daemon may have created it all the same, and its id never
 // arrived. Only a generated name is used, because a name the caller chose
-// may belong to a container that is someone else's.
+// may belong to a container that is someone else's. For a chosen name, it
+// warns instead.
 func (s *start) removeUnconfirmed(ctx context.Context) {
 	if !s.spec.GeneratedName {
+		s.c.logger.Warn("The context ended while the container was being created, so if a container named "+s.c.name+" exists, "+
+			"the daemon created it after all. Remove it by hand: docker rm -fv '"+s.c.name+"'", "container", s.c.name)
 		return
 	}
 	// ctx may have ended, so the removal uses a context that cannot be

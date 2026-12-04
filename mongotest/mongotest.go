@@ -84,7 +84,9 @@ func clientOptions(c *mongod.Container) *options.ClientOptions {
 
 // Run starts a MongoDB container for a test and connects to it, and removes
 // it when the test ends. Any failure, Docker being unreachable included,
-// fails the test: it is never skipped.
+// fails the test: it is never skipped. With no logger set, a start that has
+// to pull the image says so in the test's log, even when it shares the pull
+// with another start.
 //
 // The server is a standalone mongod, not a replica set, so transactions and
 // change streams fail on it. For those, start it with
@@ -97,18 +99,19 @@ func Run(tb testing.TB) *Instance {
 // RunWithOptions is Run with options.
 func RunWithOptions(tb testing.TB, opts Options) *Instance {
 	tb.Helper()
-	inst, err := StartWithOptions(tb.Context(), opts)
+	c := mongod.RunWithOptions(tb, opts)
+	client, err := connect(tb.Context(), clientOptions(c))
 	if err != nil {
-		tb.Fatalf("mongotest: cannot start MongoDB: %v", err)
+		tb.Fatalf("mongotest: cannot connect to MongoDB: %v", err)
 	}
-	// The test's context has ended by the time cleanup runs; Stop removes
-	// the container all the same.
+	// mongod.RunWithOptions removes the container. This cleanup runs before
+	// it, so the client is closed first.
 	tb.Cleanup(func() {
-		if err := inst.Stop(context.Background()); err != nil {
+		if err := disconnect(context.Background(), client); err != nil {
 			tb.Errorf("mongotest: %v", err)
 		}
 	})
-	return inst
+	return &Instance{Client: client, Container: c, uri: c.URI()}
 }
 
 // Attach connects to a MongoDB server that is already running. Its instance
@@ -148,9 +151,14 @@ func (inst *Instance) Stop(ctx context.Context) error {
 	if inst == nil {
 		return nil
 	}
-	err := inst.Client.Disconnect(ctx)
+	return errors.Join(disconnect(ctx, inst.Client), inst.Container.Stop(ctx))
+}
+
+// disconnect closes the client, and is not an error if it already is.
+func disconnect(ctx context.Context, client *mongo.Client) error {
+	err := client.Disconnect(ctx)
 	if errors.Is(err, mongo.ErrClientDisconnected) {
-		err = nil
+		return nil
 	}
-	return errors.Join(err, inst.Container.Stop(ctx))
+	return err
 }
