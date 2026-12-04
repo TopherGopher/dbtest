@@ -5,6 +5,32 @@ what to do if it affects you.
 
 ## Unreleased
 
+### pgtest.Attach gives up on a silent server
+
+- **`pgtest.Attach` gives up on a server that does not answer after 30
+  seconds,** where it used to wait 2 minutes. A `connect_timeout` in the URI,
+  or `PGCONNECT_TIMEOUT`, replaces the 30 seconds, and a deadline on `ctx`
+  still ends the wait sooner. If a server of yours needs longer to answer, set
+  `connect_timeout`.
+
+### pgtest.Attach's unreadable-URI error matches ErrNotConnected
+
+- **`pgtest.Attach` with an empty URI, or one pgx cannot read, returns an
+  error that matches `ErrNotConnected` as well as `ErrInvalidURI`,** as
+  `mongotest.Attach` does. The message is unchanged. If you use
+  `errors.Is(err, ErrNotConnected)` to mean "the server is not reachable,"
+  also check `ErrInvalidURI`, which is not fixed by a retry.
+
+### pgtest names the `PG*` variable that breaks a start
+
+- **`pgtest.Start` and `Run` return `ErrInvalidEnvironment` when a `PG*`
+  variable in the environment holds a value pgx cannot use,** such as a
+  `PGSERVICE` that names no service. They used to return `ErrInvalidURI`,
+  which pointed at a URI the caller never gave. The message lists the `PG*`
+  variables that are set, never their values: correct or unset the one that is
+  wrong. `Attach` is unchanged. If you check `errors.Is(err, ErrInvalidURI)`
+  after `Start`, check `ErrInvalidEnvironment` too.
+
 ### A `TestMain` helper that always stops the server
 
 - **`mongotest`, `mongotestv2` and `pgtest` have `Main(m, use)` and
@@ -29,6 +55,7 @@ what to do if it affects you.
   of their own. The file is removed with the container, and a process that is
   killed leaves it behind. `TLSConfig()` still works, and code that passes it
   as well as the URI is unaffected.
+
 
 ### A container for a test in one call
 

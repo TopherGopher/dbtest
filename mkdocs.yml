@@ -5,7 +5,7 @@
 site_name: dbtest
 site_url: https://tophergopher.github.io/dbtest/
 site_description: >-
-  Starts a real MongoDB container for a Go test and removes it afterwards.
+  Starts a real MongoDB or PostgreSQL container for a Go test and removes it afterwards.
 site_author: Topher Sterling
 copyright: >-
   Copyright &copy; 2020 Topher Sterling &middot; MIT License

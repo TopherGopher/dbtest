@@ -7,7 +7,8 @@ status: current
 # Quickstart
 
 One complete test: it starts a MongoDB server, inserts a document, reads it
-back and removes the server.
+back and removes the server. For PostgreSQL, see
+[The pgtest package](../reference/pgtest.md#in-a-test).
 
 ## The whole test
 
