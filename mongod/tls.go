@@ -9,7 +9,11 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
+	"io/fs"
 	"net"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/tophergopher/dbtest/dockerclient"
@@ -122,10 +126,10 @@ func (c certificates) copyInto(ctx context.Context, docker dockerclient.Client, 
 
 // TLSConfig returns the client configuration that trusts the container's
 // certificate, or nil when the container was started without
-// [Options.WithTLS]. Give it to the driver after [Container.URI]: applying a
-// URI that says tls=true afterwards replaces it, in the official drivers.
-//
-//	options.Client().ApplyURI(c.URI()).SetTLSConfig(c.TLSConfig())
+// [Options.WithTLS]. A client built from [Container.URI] already trusts it,
+// so this is for a client that is not given a URI. Code that also calls it
+// is unaffected. If you give it to a driver, do so after the URI: applying a URI
+// that says tls=true afterwards replaces it, in the official drivers.
 //
 // Each call returns a new one, so changing it affects nothing else.
 func (c *Container) TLSConfig() *tls.Config {
@@ -143,6 +147,50 @@ func (c *Container) probeTLSConfig() *tls.Config {
 		config.ServerName = c.host
 	}
 	return config
+}
+
+// writeCAFile writes the CA certificate to a new temporary file whose name
+// starts with the container's, so that a URI can name it with tlsCAFile. It
+// returns the file's path.
+func (c certificates) writeCAFile(containerName string) (string, error) {
+	// A name from WithName may hold a path separator, which CreateTemp refuses.
+	safe := strings.NewReplacer("/", "_", `\`, "_").Replace(containerName)
+	f, err := os.CreateTemp("", safe+"-*-ca.pem")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(c.caPEM)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+// removeCAFile deletes the file writeCAFile made. A file that is already
+// gone is not a problem, and any other failure is only logged, because the
+// container is already removed.
+func (c *Container) removeCAFile() {
+	err := os.Remove(c.caFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		c.logger.Warn("The container was removed, but its CA certificate file could not be deleted.", "path", c.caFile, "error", err)
+	}
+}
+
+// writeCAFile writes the CA file when there are certificates, and returns ""
+// when there are none.
+func (c config) writeCAFile(certs *certificates) (string, error) {
+	if certs == nil {
+		return "", nil
+	}
+	path, err := certs.writeCAFile(c.name)
+	if err != nil {
+		return "", &StartError{Op: OpTLSCertificate, Name: c.name, Image: c.image.Reference(), Err: err}
+	}
+	return path, nil
 }
 
 // certificatesFor makes the certificates when WithTLS was given, and returns

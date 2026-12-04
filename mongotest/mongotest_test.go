@@ -2,6 +2,7 @@ package mongotest_test
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -76,15 +77,21 @@ func TestIntegrationAReplicaSetCommitsATransaction(t *testing.T) /* --8<-- [star
 	assert.EqualValues(t, 1, n, "and holds what the transaction wrote")
 } // --8<-- [end:transaction]
 
-func TestIntegrationATLSClientIsConfiguredForTheContainer(t *testing.T) {
+func TestIntegrationTheURIOfATLSInstanceConnectsOnItsOwn(t *testing.T) {
+	// A space in the path shows it surviving the driver's own URI parser.
+	t.Setenv("TMPDIR", t.TempDir()+"/a directory")
+	require.NoError(t, os.Mkdir(os.Getenv("TMPDIR"), 0o700), "the temporary directory is made")
 	inst := mongotest.RunWithOptions(t, mongotest.DefaultOptions().WithTLS())
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 
 	insertAndFind(t, inst.Client)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	_, err := mongotest.Attach(ctx, inst.URI())
-	assert.ErrorIs(t, err, mongotest.ErrNotConnected, "the URI alone cannot connect: the server's certificate is trusted only through TLSConfig")
+	attached, err := mongotest.Attach(ctx, inst.URI())
+
+	require.NoError(t, err, "a client given only the URI trusts the server")
+	t.Cleanup(func() { _ = attached.Stop(context.Background()) })
+	insertAndFind(t, attached.Client)
 }
 
 func TestIntegrationAttachConnectsWithoutStartingAnything(t *testing.T) {

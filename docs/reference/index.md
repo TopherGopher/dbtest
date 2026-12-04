@@ -15,13 +15,13 @@ what exists and links to where each part is explained.
 
     ---
 
-    `Run`, `Start`, `Attach` and `Instance`, for driver v1 and driver v2.
+    `Run`, `Start`, `Main`, `Attach` and `Instance`, for driver v1 and driver v2.
 
 -   :fontawesome-brands-golang:{ .lg .middle } **[pgtest](https://pkg.go.dev/github.com/tophergopher/dbtest/pgtest)**
 
     ---
 
-    `Run`, `Start`, `Attach` and `Instance`, with a pgx pool and a
+    `Run`, `Start`, `Main`, `Attach` and `Instance`, with a pgx pool and a
     `*sql.DB`; see [The pgtest package](pgtest.md).
 
 -   :material-database-export:{ .lg .middle } **[exporter on pkg.go.dev](https://pkg.go.dev/github.com/tophergopher/dbtest/exporter)**
@@ -49,6 +49,7 @@ The two packages export the same names. Only the driver behind them differs.
 | --- | --- |
 | `Run(tb)`, `RunWithOptions(tb, opts)` | [Starting a server](../guides/test-connection.md#in-a-test) |
 | `Start(ctx)`, `StartWithOptions(ctx, opts)` | [Starting a server](../guides/test-connection.md#outside-a-test) |
+| `Main(m, use)`, `MainWithOptions(m, opts, use)` | [Starting a server](../guides/test-connection.md#outside-a-test) |
 | `Attach(ctx, uri)` | [Starting a server](../guides/test-connection.md#a-server-you-already-run) |
 | `Options`, an alias of `mongod.Options`; `DefaultOptions()` | [The mongod package](mongod.md#options) |
 

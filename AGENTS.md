@@ -130,6 +130,16 @@ defined in `.claude/agents/`.
    `exporter/`, `mongotest/exporter/`, `mobyclient/` and `pgtest/`. The
    integration tests need a Docker daemon, and fail rather than skip without
    one.
+
+   A cheap subagent, such as one on Haiku, runs the checks in steps 1 and 2;
+   the lead does not run them itself. The lead gives it the exact commands:
+   the modules, packages or tests, and the flags. If everything passes, it
+   says so in one line and nothing more. If anything fails, it returns the
+   log lines around each failure, the failed assertions verbatim, and a short
+   summary of what failed. A `-run` pattern that matches no test counts as a
+   failure, even though `go test` prints `ok` with a "no tests to run"
+   warning. The subagent does not diagnose or fix anything: that is the
+   lead's job.
 3. Reviewers with no context read the change adversarially: a newly
    spawned `tone-reviewer` for the writing, and the experts the change
    calls for, each given only the code and docs. Anything exported goes to

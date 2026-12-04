@@ -15,7 +15,7 @@
 // test ends. To start a server without a driver client, use
 // [github.com/tophergopher/dbtest/mongod].
 //
-// To share one server across a package's tests, call [Start] in TestMain,
+// To share one server across a package's tests, call [Main] in TestMain,
 // and [Instance.DatabaseFor] in each test for a database of its own.
 //
 // For driver v2, go.mongodb.org/mongo-driver/v2, use
@@ -54,8 +54,7 @@ type Instance struct {
 }
 
 // Start starts a MongoDB container with the default options and connects to
-// it. Call Stop when done. In TestMain, defer Stop and return after m.Run.
-// Calling os.Exit would skip the deferred Stop.
+// it. Call Stop when done. In TestMain, use [Main] instead.
 func Start(ctx context.Context) (*Instance, error) {
 	return StartWithOptions(ctx, DefaultOptions())
 }
@@ -75,22 +74,21 @@ func StartWithOptions(ctx context.Context, opts Options) (*Instance, error) {
 }
 
 // clientOptions returns how to connect to a container. URI carries the
-// address this process can reach, any credentials, and directConnection.
-// directConnection stops the driver from switching to the address a replica
-// set member advertises, localhost:27017, which this process may not reach.
-// The TLS configuration is set after the URI, because applying a URI with
-// tls=true would replace a configuration set before it.
+// address this process can reach, any credentials, directConnection, and
+// with WithTLS the CA file that makes the server trusted. directConnection
+// stops the driver from switching to the address a replica set member
+// advertises, localhost:27017, which this process may not reach.
 func clientOptions(c *mongod.Container) *options.ClientOptions {
-	opts := options.Client().ApplyURI(c.URI())
-	if config := c.TLSConfig(); config != nil {
-		opts.SetTLSConfig(config)
-	}
-	return opts
+	return options.Client().ApplyURI(c.URI())
 }
 
 // Run starts a MongoDB container for a test and connects to it, and removes
 // it when the test ends. Any failure, Docker being unreachable included,
 // fails the test: it is never skipped.
+//
+// The server is a standalone mongod, not a replica set, so transactions and
+// change streams fail on it. For those, start it with
+// RunWithOptions(t, DefaultOptions().WithReplicaSet("rs0")).
 func Run(tb testing.TB) *Instance {
 	tb.Helper()
 	return RunWithOptions(tb, DefaultOptions())
@@ -139,8 +137,8 @@ func connect(ctx context.Context, opts *options.ClientOptions) (*mongo.Client, e
 }
 
 // URI returns the connection string the instance connected with. It
-// includes any password, so keep it out of logs. With WithTLS, a driver also
-// needs Container.TLSConfig to trust the server.
+// includes any password, so keep it out of logs. With WithTLS it also names
+// the CA file; see [mongod.Options.WithTLS].
 func (inst *Instance) URI() string { return inst.uri }
 
 // Stop disconnects the client, then removes the container if the instance

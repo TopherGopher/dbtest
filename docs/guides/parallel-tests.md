@@ -54,7 +54,7 @@ no two cases share one.
 ## A container per package
 
 When a package has many small tests, start one container for all of them in
-`TestMain`, and give each test its own database.
+`TestMain` with `Main`, and give each test its own database.
 
 ```go
 --8<-- "mongotest/internal/sharedserver/sharedserver_test.go:test-main"
@@ -68,14 +68,17 @@ func TestOrders(t *testing.T) {
 }
 ```
 
-Let `TestMain` return, as here. The testing package then exits with the
-result of `m.Run`. Calling `os.Exit` yourself would skip the deferred `Stop`
-and leave the container running.
+Use `Main`, as here. It starts the server, passes it to your function once,
+before any test, to store where the tests can reach it, runs the tests, stops
+the server, and returns the exit code. Pass that to `os.Exit`: without it a
+failed start would exit 0. Calling `os.Exit` after a deferred `Stop` would
+skip the `Stop` and leave the container running.
 
-A test that panics, or a run that `go test -timeout` ends, also exits without
-running the deferred `Stop`, so the container is left running. Every dbtest
-container carries the label `mongotest=regression`, and
-[The label](cleanup.md#3-the-label) gives the command that removes them.
+A test that panics, or a run that `go test -timeout` ends, exits without
+stopping the server, so the container is left running. Every dbtest container
+carries the label `mongotest=regression`, and
+[What cannot be cleaned up](cleanup.md#what-cannot-be-cleaned-up) gives the
+command that removes them.
 
 ## Choosing
 

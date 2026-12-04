@@ -3,6 +3,7 @@ package mongotest_test
 import (
 	"context"
 	"log"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -45,17 +46,25 @@ func ExampleRunWithOptions() {
 var server *mongotest.Instance
 
 // One server can serve every test in a package. This is the body of the
-// TestMain that starts it. It returns after m.Run and does not call os.Exit,
-// which would skip the deferred Stop and leave the container running.
-func ExampleStart() {
+// TestMain that starts it. Main stops the server before the process exits,
+// which a deferred Stop followed by os.Exit would not.
+func ExampleMain() {
 	var m *testing.M // TestMain's own m
+	os.Exit(mongotest.Main(m, func(inst *mongotest.Instance) {
+		server = inst
+	}))
+}
+
+// Start gives a server the caller stops, outside a TestMain. In a TestMain,
+// use Main, since os.Exit would skip a deferred Stop.
+func ExampleStart() {
 	ctx := context.Background()
 	var err error
 	if server, err = mongotest.Start(ctx); err != nil {
 		log.Fatal(err)
 	}
 	defer server.Stop(ctx)
-	m.Run()
+	// ... use the server
 }
 
 // Tests that share a server each take a database of their own, which is
