@@ -118,13 +118,18 @@ what it has fetched.
     which no root version up to v0.3.0 has, so a `pgtest` tag must require
     the root version released with it.
 
-2. Publish a full GitHub release, not a pre-release, with a new tag `vX.Y.Z`
-   on that pull request's merge commit. The release creates the root module's
-   tag, and publishing it starts the Release workflow
+2. Check that the Go workflow passed on that pull request's merge commit:
+   run `.github/scripts/check-go-workflow.sh "$(git rev-parse <commit>)"`,
+   or look at the commit's checks on GitHub. The release workflow cannot undo
+   the root tag, so this check must come first. Then publish a full GitHub
+   release, not a pre-release, with a new tag `vX.Y.Z` on that merge commit.
+   The release creates the root module's tag, and publishing it starts the
+   Release workflow
    (`.github/workflows/release.yml`). The workflow checks that the commit is
-   on `main`, that `vX.Y.Z` is the highest version tag, that all five
-   modules require it, and, while `mongotest/exporter` exists, that it
-   requires `exporter` at the same version. It then tags the modules other
+   on `main`, that its Go workflow passed, that `vX.Y.Z` is the highest
+   version tag, that all five modules require it, and, while
+   `mongotest/exporter` exists, that it requires `exporter` at the same
+   version. It then tags the modules other
    than the root on the same commit, pushes the tags together, and asks the
    Go module proxy for every module's version. It does nothing for a
    pre-release.

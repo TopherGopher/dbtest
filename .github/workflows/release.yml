@@ -21,6 +21,8 @@ jobs:
     # Pushing tags needs write access to the repository's contents.
     permissions:
       contents: write
+      # To read the Go workflow's run for the release's commit.
+      actions: read
     steps:
     # main, not the release's commit, so the checks that run are the reviewed
     # ones. The script finds the release's commit from its tag.
@@ -31,6 +33,15 @@ jobs:
         fetch-depth: 0
         # The token is given to git only in the step that pushes, below.
         persist-credentials: false
+
+    # The root tag is already public, so this cannot undo it, but it stops
+    # the other modules' tags. The commit comes in through the environment,
+    # as the tag name does below.
+    - name: Check that the Go workflow passed on the release's commit
+      env:
+        COMMIT: ${{ github.sha }}
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/check-go-workflow.sh "$COMMIT"
 
     # The tag name comes in through the environment, not into the script's
     # text, so no character in it can be run as shell.
