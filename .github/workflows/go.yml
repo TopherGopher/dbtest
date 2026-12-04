@@ -220,29 +220,39 @@ jobs:
           coverage.out helpers.out > merged.out
         mv merged.out coverage.out
 
+    # Each module's test step runs even when an earlier one failed, so one
+    # failing module does not hide the rest. A cancelled run still stops. The
+    # coverage steps at the end have no such condition, so any failure skips
+    # them.
     - name: Test mongotest
+      if: ${{ !cancelled() }}
       working-directory: ./mongotest
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test mongotestv2
+      if: ${{ !cancelled() }}
       working-directory: ./mongotestv2
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     # mobyclient's conformance and benchmark suites are the same ones
     # dockerapi runs.
     - name: Test mobyclient
+      if: ${{ !cancelled() }}
       working-directory: ./mobyclient
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test exporter
+      if: ${{ !cancelled() }}
       working-directory: ./exporter
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test the exporter's old path
+      if: ${{ !cancelled() }}
       working-directory: ./mongotest/exporter
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test pgtest
+      if: ${{ !cancelled() }}
       working-directory: ./pgtest
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
