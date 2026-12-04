@@ -40,6 +40,7 @@ func databaseExists(t testing.TB, pool *pgxpool.Pool, name string) bool {
 type recorder struct {
 	testing.TB
 	name     string
+	ctx      context.Context // answers Context, if it is set
 	cleanups []func()
 	failures []string
 	failed   bool
@@ -51,6 +52,13 @@ func (r *recorder) Name() string {
 		return r.TB.Name()
 	}
 	return r.name
+}
+
+func (r *recorder) Context() context.Context {
+	if r.ctx == nil {
+		return r.TB.Context()
+	}
+	return r.ctx
 }
 
 func (r *recorder) Cleanup(f func()) { r.cleanups = append(r.cleanups, f) }

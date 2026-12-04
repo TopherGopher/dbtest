@@ -58,15 +58,17 @@ func (inst *Instance) DatabaseFor(tb testing.TB) *Database {
 	ctx, cancel := context.WithTimeout(tb.Context(), databaseTimeout)
 	defer cancel()
 	d := &Database{name: databaseName(tb.Name())}
-	if _, err := inst.Pool.Exec(ctx, "CREATE DATABASE "+quote(d.name)); err != nil {
-		tb.Fatalf("pgtest: cannot create a database for the test: %v%s", err, createAdvice(err))
-	}
+	// Registered first: a create that times out can still finish on the
+	// server, and the drop is harmless when no database was made.
 	tb.Cleanup(func() {
 		tb.Helper()
 		if err := inst.release(d); err != nil {
 			tb.Error(err)
 		}
 	})
+	if _, err := inst.Pool.Exec(ctx, "CREATE DATABASE "+quote(d.name)); err != nil {
+		tb.Fatalf("pgtest: cannot create a database for the test: %v%s", err, createAdvice(err))
+	}
 	config := inst.config.Copy()
 	config.ConnConfig.Database = d.name
 	pool, err := connect(ctx, config)

@@ -209,6 +209,19 @@ func TestIntegrationDatabaseForAfterStopFailsTheTest(t *testing.T) {
 	assert.False(t, returned, "and ends it, so no caller is handed a database that is not there")
 }
 
+func TestIntegrationDatabaseForDropsEvenWhenTheCreateFails(t *testing.T) {
+	inst := pgtest.Run(t)
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	test := &recorder{TB: t, ctx: ended}
+
+	inGoroutine(func() { inst.DatabaseFor(test) })
+
+	require.Len(t, test.cleanups, 1, "the drop is registered before the create, so a create that times out is still dropped")
+	test.end()
+	assert.Len(t, test.failures, 1, "the create's own error fails the test, and dropping a database never created adds none")
+}
+
 // attach attaches to a running server and stops the instance when the test
 // ends.
 func attach(t testing.TB, uri string) *pgtest.Instance {
