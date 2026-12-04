@@ -25,7 +25,7 @@ func pullShared(ctx context.Context, docker dockerclient.Client, image string, c
 	// A caller that gave up is not told to log in to Docker Hub.
 	var everyFailed *pull.SourcesError
 	if errors.As(err, &everyFailed) && ctx.Err() == nil {
-		return "", &sourcesFailedError{err: err, image: image, listed: len(cfg.sources) > 0}
+		return "", &sourcesFailedError{err: err, image: image, listedBy: cfg.sourcesBy}
 	}
 	return ref, err
 }
@@ -51,14 +51,18 @@ func announceMirror(logger dockerclient.Logger, image, pulled string) {
 // matches each failure, so it matches dockerclient.ErrRateLimited when a
 // rate limit was among them.
 type sourcesFailedError struct {
-	err    error
-	image  string
-	listed bool // MONGOTEST_IMAGES gave the registries
+	err      error
+	image    string
+	listedBy string // what gave the registries: MONGOTEST_IMAGES or WithVersion, or nothing
 }
 
 func (e *sourcesFailedError) Error() string {
-	if e.listed {
+	switch e.listedBy {
+	case "":
+	case EnvImages:
 		return e.err.Error() + ". Correct " + EnvImages + ", or pull one of its entries with a Docker CLI that is logged in"
+	default:
+		return e.err.Error() + ". Correct the registries given to " + e.listedBy + ", or pull the image from one of them with a Docker CLI that is logged in"
 	}
 	return e.err.Error() + ". Check the image's name and tag. If they are right, pull it with a Docker CLI that is logged in " +
 		"(docker login, then docker pull " + e.image + "), or set " + EnvImage + " to an image on a registry this host can reach"

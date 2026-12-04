@@ -83,6 +83,9 @@ var (
 	// ErrEmptyImage: WithImage or ParseMongoImage was given an empty reference.
 	ErrEmptyImage error = &optionError{option: "WithImage", problem: "the reference is empty",
 		fix: `Pass one such as WithImage("mongo:8"), or leave the option out to get the default`}
+	// ErrEmptyVersion: WithVersion was given an empty version.
+	ErrEmptyVersion error = &optionError{option: "WithVersion", problem: "the version is empty",
+		fix: `Pass one such as WithVersion("7.0"), or leave the option out to get the default`}
 	// ErrIncompleteCredentials: only one of username and password was set.
 	ErrIncompleteCredentials error = &optionError{option: "WithAuth", problem: "only one of the username and the password is set",
 		fix: `Pass both, as in WithAuth("admin", "secret"), or neither`}
@@ -159,6 +162,25 @@ func (e *imageRefError) Error() string {
 func (e *imageRefError) Unwrap() error { return e.reason }
 
 func (e *imageRefError) Is(target error) bool { return target == dockerclient.ErrInvalidArgument }
+
+// badVersion reports a WithVersion version that cannot be used.
+func badVersion(version, problem string) error {
+	return &optionError{option: "WithVersion", problem: fmt.Sprintf("%q %s", version, problem),
+		fix: `Pass a tag such as "7.0" or "8.0-ubi9", or a digest such as "sha256:" followed by 64 hex digits`}
+}
+
+// badRegistry reports a WithVersion registry that cannot be used.
+func badRegistry(registry, problem string) error {
+	return &optionError{option: "WithVersion", problem: fmt.Sprintf("the registry %q %s", registry, problem),
+		fix: `Pass the host and any path Docker Hub's paths go under, such as "docker.io" or "ghcr.io/tophergopher/dbtest", or leave the registries out`}
+}
+
+// registriesForAnotherRegistry reports registries given for an image that
+// already names its own, which leaves it unclear which to use.
+func registriesForAnotherRegistry(image MongoImage) error {
+	return &optionError{option: "WithVersion", problem: fmt.Sprintf("registries were given, but the image %s names %s", image.Repository, image.Registry),
+		fix: `Name the image without a registry, as in WithImage("mongo"), or leave the registries out`}
+}
 
 // bothImageVariables reports MONGOTEST_IMAGES set alongside
 // MONGOTEST_IMAGE, when neither would be right to ignore.
@@ -391,7 +413,7 @@ type NoSuchVersionError struct {
 
 func (e *NoSuchVersionError) Error() string {
 	return fmt.Sprintf("mongod: %s publishes no tag %q: every tag there names an OS variant. Pass a tag such as %q",
-		e.Image.Repository, e.Image.Version, e.Image.defaultTag())
+		e.Image.Repository, e.Image.Version, "8.0-ubi9")
 }
 
 func (e *NoSuchVersionError) Is(target error) bool {

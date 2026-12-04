@@ -14,8 +14,9 @@ const (
 	// officialNamespace is where Docker Hub keeps its official images, and
 	// what Docker puts before a one-word name such as "mongo".
 	officialNamespace = "library/"
-	// registryPublicECR mirrors the Docker official images without Docker
-	// Hub's pull rate limits.
+	// registryPublicECR mirrors the Docker official images. It limits pulls
+	// by clients that are not logged in, so a pull of an image named on it
+	// asks Docker Hub and ghcr.io too.
 	registryPublicECR = "public.ecr.aws"
 
 	// repositoryOfficial is the Docker official MongoDB image.
@@ -30,18 +31,14 @@ const (
 	// repositoryAtlasLocal is Atlas Local: mongod with Atlas Search.
 	repositoryAtlasLocal = "mongodb/mongodb-atlas-local"
 
-	// defaultVersion is the default tag for a repository that publishes plain
-	// version tags. It names a minor version so that every image family
-	// defaults to the same server.
+	// defaultVersion is the tag of the image a start with no image runs. It
+	// names a minor version so that the default is the same server everywhere.
 	defaultVersion = "8.0"
-	// defaultVersionUBI is the default for MongoDB's own builds, whose tags
-	// all name an OS variant.
-	defaultVersionUBI = "8.0-ubi9"
 )
 
-// The known images. Each names no version, so a start runs the image's
-// default. Derive from one with its With methods, which return a copy; do
-// not assign to their fields.
+// The known images. Each names no version, so a start runs its latest tag.
+// Derive from one with its With methods, which return a copy; do not assign
+// to their fields.
 //
 //	mongod.ImageCommunity.WithVersion("8.0-ubi8")
 var (
@@ -62,7 +59,8 @@ var (
 )
 
 // MongoImage is an image in three parts, so one can change without restating
-// the others. Any part may be empty; a start fills it in.
+// the others. Any part may be empty; a start fills in the registry and the
+// repository, and an empty version runs the latest tag.
 //
 //	mongod.ImageCommunity.WithVersion("8.0-ubi8")                        // from a known image
 //	mongod.MustParseMongoImage("public.ecr.aws/docker/library/mongo:8")  // from a constant
@@ -147,14 +145,6 @@ func (m MongoImage) acceptsMongodArgs() bool { return !m.is(repositoryAtlasLocal
 // there names an OS variant.
 func (m MongoImage) hasBareVersionTags() bool {
 	return !m.is(repositoryCommunity) && !m.is(repositoryEnterprise)
-}
-
-// defaultTag returns the version this repository gets when none is given.
-func (m MongoImage) defaultTag() string {
-	if m.hasBareVersionTags() {
-		return defaultVersion
-	}
-	return defaultVersionUBI
 }
 
 // is reports whether this is a known image: its repository is the known

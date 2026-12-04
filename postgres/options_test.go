@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,8 +27,26 @@ func TestTheImageAStartRuns(t *testing.T) {
 			want: "postgres:17-alpine"},
 		{name: "an extension image keeps its own tags", opts: postgres.DefaultOptions().WithImage("pgvector/pgvector:pg18"),
 			want: "pgvector/pgvector:pg18"},
-		{name: "nothing carries over from an earlier call", opts: postgres.DefaultOptions().WithImage("17").WithImage("postgis/postgis"),
-			want: "postgis/postgis"},
+		{name: "a version named earlier applies to a later image", opts: postgres.DefaultOptions().WithImage("17").WithImage("postgis/postgis"),
+			want: "postgis/postgis:17"},
+		{name: "a later version replaces an earlier one", opts: postgres.DefaultOptions().WithImage("17").WithImage("16"),
+			want: "docker.io/library/postgres:16"},
+		{name: "a version in a name replaces one named before it", opts: postgres.DefaultOptions().WithImage("17").WithImage("pgvector/pgvector:pg18"),
+			want: "pgvector/pgvector:pg18"},
+		{name: "a name then a version", opts: postgres.DefaultOptions().WithImage("pgvector/pgvector").WithVersion("pg17"),
+			want: "pgvector/pgvector:pg17"},
+		{name: "a version then a name", opts: postgres.DefaultOptions().WithVersion("pg17").WithImage("pgvector/pgvector"),
+			want: "pgvector/pgvector:pg17"},
+		{name: "a version alone is the official image at that tag", opts: postgres.DefaultOptions().WithVersion("17"),
+			want: "docker.io/library/postgres:17"},
+		{name: "a digest is joined with @", opts: postgres.DefaultOptions().WithVersion("sha256:" + strings.Repeat("ab", 32)),
+			want: "docker.io/library/postgres@sha256:" + strings.Repeat("ab", 32)},
+		{name: "a name written with a digest keeps it", opts: postgres.DefaultOptions().WithImage("postgres@sha256:" + strings.Repeat("ab", 32)),
+			want: "postgres@sha256:" + strings.Repeat("ab", 32)},
+		{name: "a name from a registry with a port keeps it", opts: postgres.DefaultOptions().WithImage("localhost:5000/team/postgres:17"),
+			want: "localhost:5000/team/postgres:17"},
+		{name: "WithVersion beats the variable", opts: postgres.DefaultOptions().WithVersion("17"), fromEnv: "mirror.corp.example/postgres",
+			want: "docker.io/library/postgres:17"},
 		{name: "the variable when no option names an image", opts: postgres.DefaultOptions(), fromEnv: "public.ecr.aws/docker/library/postgres:18",
 			want: "public.ecr.aws/docker/library/postgres:18"},
 		{name: "a lone version from the variable", opts: postgres.DefaultOptions(), fromEnv: "16", want: "docker.io/library/postgres:16"},
@@ -86,6 +105,16 @@ func TestOptionsThatCannotWorkAreRefused(t *testing.T) {
 		{name: "an image with a scheme", opts: postgres.DefaultOptions().WithImage("https://docker.io/postgres")},
 		{name: "a version docker cannot use as a tag", opts: postgres.DefaultOptions().WithImage("17+1")},
 		{name: "a version written with a leading v", opts: postgres.DefaultOptions().WithImage("v17")},
+		{name: "an empty version", opts: postgres.DefaultOptions().WithVersion(""), matches: postgres.ErrEmptyVersion},
+		{name: "a version docker cannot use as a tag with WithVersion", opts: postgres.DefaultOptions().WithVersion("17+1")},
+		{name: "a version with a slash", opts: postgres.DefaultOptions().WithVersion("team/17")},
+		{name: "a tag and a digest together", opts: postgres.DefaultOptions().WithVersion("17@sha256:" + strings.Repeat("ab", 32))},
+		{name: "WithVersion given a version written with a leading v", opts: postgres.DefaultOptions().WithVersion("v17")},
+		{name: "an empty registry", opts: postgres.DefaultOptions().WithVersion("17", "")},
+		{name: "a registry with a scheme", opts: postgres.DefaultOptions().WithVersion("17", "https://docker.io")},
+		{name: "a registry that does not start with a host", opts: postgres.DefaultOptions().WithVersion("17", "tophergopher")},
+		{name: "a registry that ends in a slash", opts: postgres.DefaultOptions().WithVersion("17", "docker.io/")},
+		{name: "registries for an image named on a mirror", opts: postgres.DefaultOptions().WithImage("mirror.corp.example/postgres").WithVersion("17", "docker.io")},
 		{name: "an empty host address", opts: postgres.DefaultOptions().WithHostIP(""), matches: postgres.ErrEmptyHostIP},
 		{name: "a port above the range", opts: postgres.DefaultOptions().WithPort(70000)},
 		{name: "a negative port", opts: postgres.DefaultOptions().WithPort(-1)},

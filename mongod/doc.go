@@ -39,13 +39,18 @@
 //
 // # Images
 //
-// The known images, and what a start runs for each when no version is named:
+// The known images:
 //
-//	ImageDockerHub    docker.io/library/mongo:8.0                            the default
-//	ImagePublicECR    public.ecr.aws/docker/library/mongo:8.0                ECR Public's copy of the default
-//	ImageCommunity    docker.io/mongodb/mongodb-community-server:8.0-ubi9    no bare version tags
-//	ImageEnterprise   docker.io/mongodb/mongodb-enterprise-server:8.0-ubi9   needs a licence
-//	ImageAtlasLocal   docker.io/mongodb/mongodb-atlas-local:8.0              Atlas Search; own replica set
+//	ImageDockerHub    docker.io/library/mongo                     the default
+//	ImagePublicECR    public.ecr.aws/docker/library/mongo         ECR Public's copy of the default
+//	ImageCommunity    docker.io/mongodb/mongodb-community-server  no bare version tags
+//	ImageEnterprise   docker.io/mongodb/mongodb-enterprise-server needs a licence
+//	ImageAtlasLocal   docker.io/mongodb/mongodb-atlas-local       Atlas Search; own replica set
+//
+// An image named without a version, a known one included, runs its latest
+// tag, as Docker reads a name with no tag. Only a start that names no image
+// runs docker.io/library/mongo:8.0. Name a version to run a fixed server:
+// WithImage("7.0"), or [Options.WithVersion].
 //
 // Every image is named in full, registry included, so nothing depends on a
 // daemon's default registry. A short name such as "mongo:7" is accepted
@@ -72,8 +77,9 @@
 // early only when the daemon cannot be reached or no registry has the image.
 //
 // An image named on any other registry is pulled from there alone. So is
-// each entry of MONGOTEST_IMAGES, in its order, with nothing added. Use
-// either to keep pulls to registries of your choosing.
+// each entry of MONGOTEST_IMAGES, in its order, with nothing added, and so
+// are the registries given to [Options.WithVersion]. Use any of them to keep
+// pulls to registries of your choosing.
 //
 // An image keeps the name of the registry that provided it, such as
 // public.ecr.aws/docker/library/mongo:8.0. The container runs under that

@@ -208,3 +208,82 @@ func TestTheImagesVariableIsTheWholePullOrder(t *testing.T) {
 	assert.Equal(t, []string{"ghcr.io/tophergopher/dbtest/library/postgres:18", "docker.io/library/postgres:18"}, refs,
 		"the entries in order, and no mirror is added")
 }
+
+func pulledRefs(m *dockermock.Mock) []string {
+	var refs []string
+	for _, call := range m.CallsTo("ImagePull") {
+		refs = append(refs, call.Args[0].(string))
+	}
+	return refs
+}
+
+func TestWithVersionAndNoRegistriesPullsAsWithImageDoes(t *testing.T) {
+	m := pullMock(t)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+
+	require.NoError(t, postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(m).WithVersion("17").WithPullInOrder()), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/postgres:17"}, pulledRefs(m), "Docker Hub is asked first, and serves the image")
+}
+
+func TestWithVersionPullsFromTheRegistriesGivenInOrderAndNothingElse(t *testing.T) {
+	m := pullMock(t)
+	notFound := &dockerclient.StatusError{StatusCode: 404, Method: "POST", Path: "/images/create", Message: "manifest unknown"}
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "ghcr.io/") {
+			return notFound
+		}
+		return nil
+	}
+	opts := postgres.DefaultOptions().WithDocker(m).WithVersion("17", "ghcr.io/tophergopher/dbtest", "public.ecr.aws/docker", "docker.io")
+
+	require.NoError(t, postgres.PullImage(context.Background(), opts), "the second registry serves the image")
+
+	assert.Equal(t, []string{"ghcr.io/tophergopher/dbtest/library/postgres:17", "public.ecr.aws/docker/library/postgres:17"}, pulledRefs(m),
+		"the registries in order, a missing image at the first does not stop the pull, and no other registry is added")
+}
+
+func TestWithVersionNamesAnExtensionImageByItsDockerHubPath(t *testing.T) {
+	m := pullMock(t)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	opts := postgres.DefaultOptions().WithDocker(m).WithImage("pgvector/pgvector").WithVersion("pg17", "ghcr.io/tophergopher/dbtest")
+
+	require.NoError(t, postgres.PullImage(context.Background(), opts), "the image pulls")
+
+	assert.Equal(t, []string{"ghcr.io/tophergopher/dbtest/pgvector/pgvector:pg17"}, pulledRefs(m), "the path on Docker Hub follows the registry")
+}
+
+func TestWithVersionPullsADigestAsNameAtDigest(t *testing.T) {
+	m := pullMock(t)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	digest := "sha256:" + strings.Repeat("ab", 32)
+
+	require.NoError(t, postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(m).WithVersion(digest, "docker.io")), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/postgres@" + digest}, pulledRefs(m), "a digest is joined with @")
+}
+
+func TestWithVersionUsesAnImageTheDaemonHasUnderAnyRegistrysName(t *testing.T) {
+	m := pullMock(t)
+	m.ImageInspectFunc = func(_ context.Context, ref string) (dockerclient.ImageInspect, error) {
+		if ref == "public.ecr.aws/docker/library/postgres:17" {
+			return dockerclient.ImageInspect{}, nil
+		}
+		return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
+	}
+
+	require.NoError(t, postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(m).WithVersion("17", "docker.io", "public.ecr.aws/docker")),
+		"an image the daemon has needs no pull")
+
+	assert.Empty(t, pulledRefs(m), "so no registry is asked")
+}
+
+func TestWithVersionIsNotCombinedWithTheImagesVariable(t *testing.T) {
+	m := pullMock(t)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	t.Setenv(postgres.EnvImages, "ghcr.io/tophergopher/dbtest/library/postgres:18")
+
+	require.NoError(t, postgres.PullImage(context.Background(), postgres.DefaultOptions().WithDocker(m).WithVersion("17", "docker.io")), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/postgres:17"}, pulledRefs(m), "an option naming a version decides the registries")
+}

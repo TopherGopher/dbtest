@@ -50,6 +50,15 @@ func liveDocker(t testing.TB) (dockerclient.Client, context.Context) {
 	return client, ctx
 }
 
+// The known images, each at a tag the copies on ghcr.io hold, so no test
+// pulls latest.
+var (
+	officialImage   = mongod.ImageDockerHub.WithVersion("8.0")
+	communityImage  = mongod.ImageCommunity.WithVersion("8.0-ubi9")
+	enterpriseImage = mongod.ImageEnterprise.WithVersion("8.0-ubi9")
+	atlasLocalImage = mongod.ImageAtlasLocal.WithVersion("8.0")
+)
+
 // requireImage has the daemon fetch an image before a test needs it, the way
 // a caller would in TestMain, and returns the name the daemon has it under:
 // that of whichever registry provided it.
@@ -280,9 +289,9 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 		// replicaSet is left empty for an image that will not accept the flag.
 		replicaSet string
 	}{
-		{name: "docker hub official", image: mongod.ImageDockerHub, replicaSet: "rs0"},
-		{name: "mongodb community server", image: mongod.ImageCommunity, replicaSet: "rs0"},
-		{name: "atlas local", image: mongod.ImageAtlasLocal},
+		{name: "docker hub official", image: officialImage, replicaSet: "rs0"},
+		{name: "mongodb community server", image: communityImage, replicaSet: "rs0"},
+		{name: "atlas local", image: atlasLocalImage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -298,8 +307,8 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 			require.NoError(t, err, "%s starts", tc.image)
 			t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
-			assert.Equal(t, tc.image, c.MongoImage().WithVersion(""), "the container runs the image the constant names")
-			assert.NotEmpty(t, c.MongoImage().Version, "at the default version")
+			assert.Equal(t, tc.image.WithVersion(""), c.MongoImage().WithVersion(""), "the container runs the image the constant names")
+			assert.Equal(t, tc.image.Version, c.MongoImage().Version, "at the version the test named")
 
 			assert.Equal(t, "1", evalIn(t, ctx, docker, c, "db.runCommand({ping:1}).ok"),
 				"the server answers the first command it is sent, with no retry")
@@ -318,9 +327,9 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 func TestIntegrationAtlasLocalAlreadyRunsAReplicaSet(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	requireImage(t, ctx, docker, mongod.ImageAtlasLocal)
+	requireImage(t, ctx, docker, atlasLocalImage)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithLabel(key, value))
 	require.NoError(t, err, "mongod integration: Atlas Local must start with no flags at all")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -343,9 +352,9 @@ func TestIntegrationAtlasLocalAlreadyRunsAReplicaSet(t *testing.T) {
 func TestIntegrationAtlasLocalKeepsAnsweringOnceStartReturns(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	requireImage(t, ctx, docker, mongod.ImageAtlasLocal)
+	requireImage(t, ctx, docker, atlasLocalImage)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithLabel(key, value))
 	require.NoError(t, err, "Atlas Local starts")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(c.Host(), strconv.Itoa(c.Port())), 2*time.Second)
@@ -370,10 +379,10 @@ func TestIntegrationAtlasLocalKeepsAnsweringOnceStartReturns(t *testing.T) {
 func TestIntegrationAtlasLocalWouldDieIfGivenMongodFlags(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	pulled := requireImage(t, ctx, docker, mongod.ImageAtlasLocal.WithVersion("8.0"))
+	pulled := requireImage(t, ctx, docker, atlasLocalImage)
 
 	// Start refuses this before the daemon is asked for anything.
-	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithMongodArgs("--quiet"))
+	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithMongodArgs("--quiet"))
 	require.ErrorIs(t, err, mongod.ErrUnsupportedForImage, "the combination is refused rather than attempted")
 
 	// What it is protecting against: the same request made directly, from
@@ -445,9 +454,9 @@ func TestIntegrationWithAuthIsEnforced(t *testing.T) {
 		name  string
 		image mongod.MongoImage
 	}{
-		{name: "docker official", image: mongod.ImageDockerHub},
-		{name: "mongodb community server", image: mongod.ImageCommunity},
-		{name: "atlas local", image: mongod.ImageAtlasLocal},
+		{name: "docker official", image: officialImage},
+		{name: "mongodb community server", image: communityImage},
+		{name: "atlas local", image: atlasLocalImage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -479,9 +488,9 @@ func TestIntegrationAReplicaSetWithAuthAcceptsWritesWhenStartReturns(t *testing.
 		name  string
 		image mongod.MongoImage
 	}{
-		{name: "docker official", image: mongod.ImageDockerHub},
-		{name: "mongodb community server", image: mongod.ImageCommunity},
-		{name: "mongodb enterprise server", image: mongod.ImageEnterprise},
+		{name: "docker official", image: officialImage},
+		{name: "mongodb community server", image: communityImage},
+		{name: "mongodb enterprise server", image: enterpriseImage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

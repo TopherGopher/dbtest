@@ -50,6 +50,7 @@ tests. `Start(ctx)` is `StartWithOptions(ctx, mongod.DefaultOptions())`.
 | Method on `Options` | Effect |
 | --- | --- |
 | `WithImage(ref)` | The image. A version (`"7.0"`) changes only the tag, a repository changes only the repository, and a full reference replaces the image. |
+| `WithVersion(version, registries...)` | The version, a tag such as `"7.0"` or a digest, and optionally the registries to pull from, in order; see [Which image](#which-image). |
 | `WithMongoImage(img)` | An image value, such as one of the [known images](#which-image). Only the parts the value names change, so a version named earlier is kept unless the value names one. |
 | `WithReplicaSet(name)` | A single-member [replica set](#replica-sets), ready for writes. |
 | `WithAuth(user, password)`, `WithoutAuth()` | See [Who can connect](#who-can-connect). |
@@ -113,23 +114,28 @@ opts := mongod.DefaultOptions().WithLogger(logger)
 
 Five images are known:
 
-| Value | Runs when no version is named | Accepts a bare version such as `8` | Takes `mongod` flags |
+| Value | Image | Accepts a bare version such as `8` | Takes `mongod` flags |
 | --- | --- | --- | --- |
-| `ImageDockerHub` | `docker.io/library/mongo:8.0` | yes | yes |
-| `ImagePublicECR` | `public.ecr.aws/docker/library/mongo:8.0` | yes | yes |
-| `ImageCommunity` | `docker.io/mongodb/mongodb-community-server:8.0-ubi9` | no | yes |
-| `ImageEnterprise` | `docker.io/mongodb/mongodb-enterprise-server:8.0-ubi9` | no | yes |
-| `ImageAtlasLocal` | `docker.io/mongodb/mongodb-atlas-local:8.0` | yes | no |
+| `ImageDockerHub` | `docker.io/library/mongo` | yes | yes |
+| `ImagePublicECR` | `public.ecr.aws/docker/library/mongo` | yes | yes |
+| `ImageCommunity` | `docker.io/mongodb/mongodb-community-server` | no | yes |
+| `ImageEnterprise` | `docker.io/mongodb/mongodb-enterprise-server` | no | yes |
+| `ImageAtlasLocal` | `docker.io/mongodb/mongodb-atlas-local` | yes | no |
+
+An image named without a version, a known one included, runs its `latest`
+tag, as Docker reads a name with no tag. Only a start that names no image runs
+`docker.io/library/mongo:8.0`. To run a fixed server, name a version:
+`WithImage("7.0")`, or `WithVersion("7.0")`.
 
 Every image is named in full, registry included, so nothing depends on a
 daemon's default registry. A short name such as `mongo:7` is accepted
 wherever an image is, and is taken to be Docker Hub's:
 `docker.io/library/mongo:7`.
 
-A known image names no version of its own; a start fills in the default the
-table shows. A version you name, with `WithImage` or in an image value such
-as `mongod.ImageCommunity.WithVersion("8.0-ubi8")`, stays until you name
-another, even when a later option changes the image. So
+A known image names no version of its own. A version you name, with
+`WithImage`, `WithVersion` or in an image value such as
+`mongod.ImageCommunity.WithVersion("8.0-ubi8")`, stays until you name another,
+even when a later option changes the image. So
 `WithImage("mongo:7.0").WithMongoImage(mongod.ImageCommunity)` still asks for
 `7.0`, which the Community image does not publish, and the start is refused.
 
@@ -174,7 +180,31 @@ the daemon cannot be reached or no registry has the image.
 
 An image you name on any other registry, such as your own, is pulled from
 there alone. So is each entry of `MONGOTEST_IMAGES`, in its order, with
-nothing added. Use either to keep pulls to registries you choose.
+nothing added. `WithVersion` with registries is a third way to keep pulls to
+registries you choose.
+
+`WithVersion(version, registries...)` takes a tag or a digest, such as
+`"sha256:"` and 64 hex digits, which names the image `name@sha256:...`. A tag
+and a digest together are refused. The registries are the option form of
+`MONGOTEST_IMAGES`: the image is pulled from them in the order given, every
+round, and from nothing else. A registry is the prefix under which a registry
+keeps Docker Hub's paths:
+
+```go title="Illustration, not compiled"
+mongod.DefaultOptions().WithVersion("7.0", "ghcr.io/tophergopher/dbtest", "docker.io")
+// ghcr.io/tophergopher/dbtest/library/mongo:7.0, then docker.io/library/mongo:7.0
+```
+
+Without registries, `WithVersion("7.0")` pulls as `WithImage("7.0")` does.
+`WithImage` and `WithMongoImage` choose the image and leave the version and
+the registries as they were; a later `WithVersion` replaces both. The package
+does not know which registry holds which image: Amazon ECR Public has only
+Docker's official images, so `ImageCommunity` with
+`WithVersion("8.0-ubi9", "public.ecr.aws/docker")` fails at the pull.
+`WithVersion` refuses an empty version, one with a `/` or an `@`, a version
+written with a leading `v` such as `"v8"`, an empty registry, a registry with a
+scheme or that does not start with a host, and registries for an image that
+names a registry of its own.
 
 An image keeps the name of the registry that provided it, such as
 `public.ecr.aws/docker/library/mongo:8.0`. The container runs under that name,

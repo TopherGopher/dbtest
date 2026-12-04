@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	"github.com/tophergopher/dbtest/internal/pull"
 	"github.com/tophergopher/dbtest/mongod"
 )
+
+var digestForTests = "sha256:" + strings.Repeat("ab", 32)
 
 func TestTheImageAStartRuns(t *testing.T) {
 	cases := []struct {
@@ -30,17 +33,17 @@ func TestTheImageAStartRuns(t *testing.T) {
 			want: "docker.io/library/mongo:7"},
 		{name: "a repository gets its own default version",
 			opts: mongod.DefaultOptions().WithImage("mongodb/mongodb-community-server"),
-			want: "docker.io/mongodb/mongodb-community-server:8.0-ubi9"},
+			want: "docker.io/mongodb/mongodb-community-server:latest"},
 		{name: "a full reference",
 			opts: mongod.DefaultOptions().WithImage("localhost:5000/team/mongo:7"),
 			want: "localhost:5000/team/mongo:7"},
 		{name: "a known image", opts: mongod.DefaultOptions().WithMongoImage(mongod.ImageAtlasLocal),
-			want: "docker.io/mongodb/mongodb-atlas-local:8.0"},
+			want: "docker.io/mongodb/mongodb-atlas-local:latest"},
 		{name: "the enterprise image", opts: mongod.DefaultOptions().WithMongoImage(mongod.ImageEnterprise),
-			want: "docker.io/mongodb/mongodb-enterprise-server:8.0-ubi9"},
+			want: "docker.io/mongodb/mongodb-enterprise-server:latest"},
 		{name: "a known image from a mirror",
 			opts: mongod.DefaultOptions().WithMongoImage(mongod.ImageDockerHub.WithRegistry("mirror.corp.example")),
-			want: "mirror.corp.example/library/mongo:8.0"},
+			want: "mirror.corp.example/library/mongo:latest"},
 		{name: "a later version changes only the version",
 			opts: mongod.DefaultOptions().WithMongoImage(mongod.ImagePublicECR).WithImage("7.0"),
 			want: "public.ecr.aws/docker/library/mongo:7.0"},
@@ -64,10 +67,10 @@ func TestTheImageAStartRuns(t *testing.T) {
 			want: "docker.io/library/mongo:7.0"},
 		{name: "Docker Hub's official image is spelled out under any of its names",
 			opts: mongod.DefaultOptions().WithMongoImage(mongod.MongoImage{Registry: "docker.io", Repository: "mongo"}),
-			want: "docker.io/library/mongo:8.0"},
+			want: "docker.io/library/mongo:latest"},
 		{name: "a later image replaces the registry too",
 			opts: mongod.DefaultOptions().WithMongoImage(mongod.ImagePublicECR).WithMongoImage(mongod.ImageDockerHub),
-			want: "docker.io/library/mongo:8.0"},
+			want: "docker.io/library/mongo:latest"},
 		{name: "a later repository does not keep an earlier registry",
 			opts: mongod.DefaultOptions().WithImage("public.ecr.aws/docker/library/mongo:7.0").WithImage("mongo"),
 			want: "docker.io/library/mongo:7.0"},
@@ -82,7 +85,21 @@ func TestTheImageAStartRuns(t *testing.T) {
 			opts: mongod.DefaultOptions().WithImage("6.0"), want: "docker.io/library/mongo:6.0"},
 		{name: "an option naming an image ignores the environment", env: "public.ecr.aws/docker/library/mongo:7.0",
 			opts: mongod.DefaultOptions().WithMongoImage(mongod.ImageCommunity),
+			want: "docker.io/mongodb/mongodb-community-server:latest"},
+		{name: "an image in the environment with no version runs latest", env: "mongo",
+			want: "docker.io/library/mongo:latest"},
+		{name: "a version named for no image applies to the image in the environment", env: "mongo",
+			opts: mongod.DefaultOptions().WithVersion("7.0"), want: "docker.io/library/mongo:7.0"},
+		{name: "WithVersion with no registries is WithImage with a version",
+			opts: mongod.DefaultOptions().WithVersion("7.0"), want: "docker.io/library/mongo:7.0"},
+		{name: "a version named first survives a known image chosen after it",
+			opts: mongod.DefaultOptions().WithVersion("8.0-ubi9").WithMongoImage(mongod.ImageCommunity),
 			want: "docker.io/mongodb/mongodb-community-server:8.0-ubi9"},
+		{name: "a later version replaces an earlier one, WithVersion or not",
+			opts: mongod.DefaultOptions().WithVersion("7.0").WithImage("6.0"), want: "docker.io/library/mongo:6.0"},
+		{name: "a digest joins the name with @",
+			opts: mongod.DefaultOptions().WithVersion("sha256:" + strings.Repeat("ab", 32)),
+			want: "docker.io/library/mongo@sha256:" + strings.Repeat("ab", 32)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -195,6 +212,21 @@ func TestOptionsThatCannotWorkAreRefused(t *testing.T) {
 		{name: "an empty image", opts: mongod.DefaultOptions().WithImage(""), want: mongod.ErrEmptyImage},
 		{name: "an image docker would refuse", opts: mongod.DefaultOptions().WithImage("Mongo:8"), want: dockerclient.ErrInvalidArgument},
 		{name: "a version written with a leading v", opts: mongod.DefaultOptions().WithImage("v8"), want: dockerclient.ErrInvalidArgument},
+		{name: "an empty version", opts: mongod.DefaultOptions().WithVersion(""), want: mongod.ErrEmptyVersion},
+		{name: "a version docker cannot use as a tag", opts: mongod.DefaultOptions().WithVersion("8.0!"), want: dockerclient.ErrInvalidArgument},
+		{name: "a version with a slash", opts: mongod.DefaultOptions().WithVersion("team/8.0"), want: dockerclient.ErrInvalidArgument},
+		{name: "a tag and a digest together", opts: mongod.DefaultOptions().WithVersion("8.0@" + digestForTests), want: dockerclient.ErrInvalidArgument},
+		{name: "a version written with a leading v", opts: mongod.DefaultOptions().WithVersion("v8"), want: dockerclient.ErrInvalidArgument},
+		{name: "an empty registry", opts: mongod.DefaultOptions().WithVersion("7.0", ""), want: dockerclient.ErrInvalidArgument},
+		{name: "a registry with a scheme", opts: mongod.DefaultOptions().WithVersion("7.0", "https://docker.io"), want: dockerclient.ErrInvalidArgument},
+		{name: "a registry that does not start with a host", opts: mongod.DefaultOptions().WithVersion("7.0", "tophergopher"), want: dockerclient.ErrInvalidArgument},
+		{name: "a registry that ends in a slash", opts: mongod.DefaultOptions().WithVersion("7.0", "docker.io/"), want: dockerclient.ErrInvalidArgument},
+		{name: "registries for an image on another registry", opts: mongod.DefaultOptions().WithMongoImage(mongod.ImagePublicECR).WithVersion("7.0", "docker.io"),
+			want: dockerclient.ErrInvalidArgument},
+		{name: "registries for an image named on a mirror", opts: mongod.DefaultOptions().WithImage("mirror.corp.example/mongo").WithVersion("7.0", "docker.io"),
+			want: dockerclient.ErrInvalidArgument},
+		{name: "registries for an image the environment names on a mirror", env: map[string]string{mongod.EnvImage: "mirror.corp.example/mongo"},
+			opts: mongod.DefaultOptions().WithVersion("7.0", "docker.io"), want: dockerclient.ErrInvalidArgument},
 		{name: "an empty host", opts: mongod.DefaultOptions().WithHostIP(""), want: mongod.ErrEmptyHostIP},
 		{name: "a bare version for the community image",
 			opts: mongod.DefaultOptions().WithMongoImage(mongod.ImageCommunity.WithVersion("8")), want: mongod.ErrNoSuchVersion},

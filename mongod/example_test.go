@@ -48,7 +48,7 @@ func exampleDocker() (dockerclient.Client, func()) {
 	// started without credentials never asks.
 	go acceptAll(listener, enforcingMongod)
 
-	fake := dockermock.NewFake(dockermock.WithImages("docker.io/library/mongo:8.0", "docker.io/library/mongo:7.0", "mirror.corp.example/mongo:8.0"))
+	fake := dockermock.NewFake(dockermock.WithImages("docker.io/library/mongo:8.0", "docker.io/library/mongo:7.0", "mirror.corp.example/mongo:latest", "ghcr.io/tophergopher/dbtest/library/mongo:7.0"))
 	return stage{Fake: fake, port: listener.Addr().(*net.TCPAddr).Port}, func() { _ = listener.Close() }
 }
 
@@ -172,8 +172,27 @@ func ExampleOptions() {
 	// docker.io/library/mongo:7.0 ""
 }
 
+// WithVersion with registries pulls from them alone, in the order given. The
+// image is the first registry's.
+func ExampleOptions_WithVersion() {
+	docker, closeDocker := exampleDocker()
+	defer closeDocker()
+
+	c, err := mongod.StartWithOptions(context.Background(),
+		mongod.DefaultOptions().WithDocker(docker).WithVersion("7.0", "ghcr.io/tophergopher/dbtest", "docker.io"))
+	if err != nil {
+		fmt.Println("cannot start mongod:", err)
+		return
+	}
+	defer c.Stop(context.Background())
+
+	fmt.Println(c.Image())
+	// Output:
+	// ghcr.io/tophergopher/dbtest/library/mongo:7.0
+}
+
 // A version on its own keeps the default image, and a repository on its own
-// keeps the default version, which is how to pull through a mirror.
+// runs its latest tag, which is how to pull through a mirror.
 func ExampleOptions_WithImage() {
 	docker, closeDocker := exampleDocker()
 	defer closeDocker()
@@ -197,7 +216,7 @@ func ExampleOptions_WithImage() {
 	fmt.Println(mirrored.Image())
 	// Output:
 	// docker.io/library/mongo:7.0
-	// mirror.corp.example/mongo:8.0
+	// mirror.corp.example/mongo:latest
 }
 
 func ExampleOptions_WithAuth() {

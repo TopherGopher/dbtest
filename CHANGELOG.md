@@ -23,6 +23,43 @@ what to do if it affects you.
   `Conformance` and `Benchmarks`. A factory that takes `*testing.T` or
   `*testing.B` no longer compiles: change its parameter to `testing.TB`.
 
+### An image named without a version runs `latest`, and `WithVersion` names a version
+
+- **Changed in `mongod`: an image named without a version now runs its
+  `latest` tag,** as Docker reads a name with no tag, and as `postgres`
+  already does. Before, `WithImage("mongo")` ran `mongo:8.0`. A start that
+  names no image still runs `docker.io/library/mongo:8.0`, and
+  `WithImage("7.0")` still runs `mongo:7.0`. If you relied on a name meaning
+  8.0, write `WithImage("mongo:8.0")` or `WithVersion("8.0")`, or leave the
+  option out. If you passed a known image by itself, name its version:
+  `WithMongoImage(mongod.ImageCommunity)` now runs `latest`, so write
+  `WithMongoImage(mongod.ImageCommunity.WithVersion("8.0-ubi9"))`. This
+  covers `MONGOTEST_IMAGE` and `MONGOTEST_IMAGES` entries with no version too.
+- **`WithVersion(version, registries...)` in `mongod` and `postgres`** names
+  a tag, such as `"7.0"` or `"pg17"`, or a digest, such as `"sha256:"` and 64
+  hex digits, and optionally the registries to pull from. With no
+  registries, a pull asks the same ones as `WithImage` does. With some, it
+  asks them in the order given, every round, and nothing else: the option
+  form of `MONGOTEST_IMAGES` and `DBTEST_POSTGRES_IMAGES`. A registry is the
+  prefix under which a registry keeps Docker Hub's paths, such as
+  `ghcr.io/tophergopher/dbtest`. `mongotest`, `mongotestv2` and `pgtest` get
+  the method too, as their `Options` are these. A mistake is refused before
+  anything starts, with an error that matches
+  `dockerclient.ErrInvalidArgument`. An empty version also matches the new
+  `ErrEmptyVersion` of each package.
+- **Changed in `postgres`: a version given before an image now applies to
+  it.** `WithImage("17").WithImage("postgis/postgis")` used to run
+  `postgis/postgis`, at `latest`. It now runs `postgis/postgis:17`, as
+  `mongod` does. To run `latest`, name the version in the image, or leave
+  out the earlier version.
+- **A version written with a leading `v`, such as `"v8"` or `"v17"`, is
+  refused** by `WithImage` and `ParseMongoImage` in `mongod` and by
+  `WithImage` in `postgres`. It was read as the name of an image, and failed
+  at the pull. Write it without the `v`. The same holds for the variables
+  that give an image. A `mongod.MongoImage` value is not checked.
+- **`ParseMongoImage("")` returns an error that names `ParseMongoImage`,**
+  not `WithImage`. It still matches `mongod.ErrEmptyImage`.
+
 ### Pulls ask every registry, in a random order, until the image arrives
 
 The same image is on Docker Hub, on a mirror (Amazon ECR Public for official
