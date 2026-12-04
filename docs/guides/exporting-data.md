@@ -62,6 +62,11 @@ look the same.
 each document. It needs at least one field, and no field name may contain a
 comma. Name a nested field with dots, such as `address.city`.
 
+CSV keeps no types. Read back with `mongoimport --type csv --headerline`, a
+date comes back as a string, and a dotted field name such as `address.city`
+comes back as a nested document. Use canonical JSON for data you will import
+again.
+
 
 ## Timeouts and cancellation
 

@@ -15,6 +15,13 @@ what to do if it affects you.
 - **Without `Sort`, the order of an export is not specified.** Call `Sort`
   when order matters.
 
+### The exporter is tested against `mongoimport` and `mongoexport`
+
+- **The exporter's output is tested against MongoDB's own tools,** with no
+  change to the library. `mongoimport` reads back what it writes, and it
+  writes the same documents as `mongoexport`. The guide now says what CSV
+  does not keep when read back with `mongoimport`.
+
 ### A container for a test in one call
 
 - **`mongod.Run(tb)` and `postgres.Run(tb)` start a container for a test,**
