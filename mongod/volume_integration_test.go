@@ -87,6 +87,7 @@ func TestIntegrationOtherCredentialsOnAKeptVolumeAreReported(t *testing.T) {
 	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithNamedVolume(testVolume(t))
 	first, err := mongod.StartWithOptions(ctx, opts.WithAuth("admin", "first"))
 	require.NoError(t, err, "the first container starts and creates the root user")
+	t.Cleanup(func() { _ = first.Stop(context.Background()) })
 	require.NoError(t, first.Stop(ctx), "the first container is removed")
 
 	second, err := mongod.StartWithOptions(ctx, opts.WithAuth("admin", "second"))

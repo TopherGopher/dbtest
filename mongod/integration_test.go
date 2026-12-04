@@ -71,6 +71,24 @@ func TestEveryImageTheIntegrationTestsStartHasACopyOnGHCR(t *testing.T) {
 	}
 }
 
+// atlasLocalStarts holds one token, which the test starting Atlas Local has.
+var atlasLocalStarts = make(chan struct{}, 1)
+
+// startImage starts image with opts. Only one test at a time starts Atlas
+// Local: it runs several programs as it starts, so starts at once each take
+// far longer than one alone, and can pass the start timeout on a busy machine.
+func startImage(ctx context.Context, image mongod.MongoImage, opts mongod.Options) (*mongod.Container, error) {
+	if image == atlasLocalImage {
+		select {
+		case atlasLocalStarts <- struct{}{}:
+			defer func() { <-atlasLocalStarts }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return mongod.StartWithOptions(ctx, opts.WithMongoImage(image))
+}
+
 // requireImage has the daemon fetch an image before a test needs it, the way
 // a caller would in TestMain, and returns the name the daemon has it under:
 // that of whichever registry provided it.
@@ -269,11 +287,12 @@ func TestIntegrationStartFailsWhenTheImageDoesNotExist(t *testing.T) {
 	t.Parallel()
 	docker, ctx := liveDocker(t)
 
-	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().
 		WithDocker(docker).
 		WithLogger(pullLog).
 		WithImage("mongo:this-tag-does-not-exist").
 		WithStartTimeout(30*time.Second))
+	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
 	var failed *mongod.StartError
 	require.ErrorAs(t, err, &failed, "a missing image fails at once")
@@ -289,10 +308,11 @@ func TestIntegrationAFlagMongodRejectsIsReportedWithItsReason(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 
-	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().
 		WithDocker(docker).
 		WithLabel(key, value).
 		WithMongodArgs("--no-such-mongod-flag"))
+	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
 	var exited *mongod.ContainerExitedError
 	require.ErrorAs(t, err, &exited, "reported as an exit")
@@ -322,11 +342,11 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 			key, value := runLabel(t)
 			requireImage(t, ctx, docker, tc.image)
 
-			opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(tc.image).WithLabel(key, value)
+			opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value)
 			if tc.replicaSet != "" {
 				opts = opts.WithReplicaSet(tc.replicaSet)
 			}
-			c, err := mongod.StartWithOptions(ctx, opts)
+			c, err := startImage(ctx, tc.image, opts)
 			require.NoError(t, err, "%s starts", tc.image)
 			t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -353,7 +373,7 @@ func TestIntegrationAtlasLocalAlreadyRunsAReplicaSet(t *testing.T) {
 	key, value := runLabel(t)
 	requireImage(t, ctx, docker, atlasLocalImage)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithLabel(key, value))
+	c, err := startImage(ctx, atlasLocalImage, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value))
 	require.NoError(t, err, "mongod integration: Atlas Local must start with no flags at all")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -379,7 +399,7 @@ func TestIntegrationAtlasLocalKeepsAnsweringOnceStartReturns(t *testing.T) {
 	key, value := runLabel(t)
 	requireImage(t, ctx, docker, atlasLocalImage)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithLabel(key, value))
+	c, err := startImage(ctx, atlasLocalImage, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value))
 	require.NoError(t, err, "Atlas Local starts")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(c.Host(), strconv.Itoa(c.Port())), 2*time.Second)
@@ -500,7 +520,7 @@ func TestIntegrationWithAuthIsEnforced(t *testing.T) {
 			key, value := runLabel(t)
 			requireImage(t, ctx, docker, tc.image)
 
-			c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(tc.image).WithAuth("admin", "p@ss/word").WithLabel(key, value))
+			c, err := startImage(ctx, tc.image, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithAuth("admin", "p@ss/word").WithLabel(key, value))
 			require.NoError(t, err, "mongod integration: %s must start with credentials", tc.image)
 			t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
