@@ -6,9 +6,9 @@ status: current
 
 # Getting started
 
-dbtest gives a Go test its own MongoDB server. It starts the official
-`mongo` image in a container, connects a client to it, and removes the
-container when the test ends.
+dbtest gives a Go test its own MongoDB or PostgreSQL server. It starts the
+official `mongo` or `postgres` image in a container, connects a client to
+it, and removes the container when the test ends.
 
 <div class="grid cards" markdown>
 
@@ -55,7 +55,7 @@ container when the test ends.
 | --- | --- |
 | **Go 1.26 or newer** | The core modules say `go 1.26.0`, so adding one raises your module's `go` line to `1.26.0` at most. The `exporter` module needs a newer release, set by the mongo-tools module it requires (MongoDB's database tools, as a Go module): see the `go` line in its `go.mod`. |
 | **A Docker-compatible daemon** | Docker Engine, Docker Desktop or Podman. You do not need the `docker` CLI; dbtest talks to the daemon's API. |
-| **Network access to Docker Hub on the first run** | The `mongo` image is pulled once and cached by the daemon. Later runs need no network. |
+| **Network access on the first run** | The `mongo` or `postgres` image is pulled once and cached by the daemon. It comes from whichever of Docker Hub, a mirror or, for a default image, a copy on ghcr.io provides it first. Later runs need no network. |
 | **MongoDB's Go driver: v1.17.10 or later, or v2.10.0 or later** | Your test uses the driver's own client. `mongotest` gives a v1 client, and `mongotestv2` a v2 client. |
 
 Without a daemon, `mongotest.Run` fails the test; it never skips it.

@@ -9,7 +9,8 @@ status: current
 `mongotest.Run` returns an `*Instance`: a connected driver client and the
 container behind it. This page follows that container from creation to
 removal and lists the defaults. The [mongod reference](../reference/mongod.md)
-has the detail of each step.
+has the detail of each step. `pgtest.Run` does the same for PostgreSQL, and
+the [postgres reference](../reference/postgres.md) has its detail.
 
 ## The lifecycle
 
@@ -23,12 +24,12 @@ has the detail of each step.
     a local daemon this is loopback, 127.0.0.1;
     [Remote and nested daemons](../guides/remote-daemons.md) covers the rest.
 
-3.  **Create the container,** with a generated `mongotest-…` name, the label
-    `mongotest=regression`, and a port Docker chooses. A missing image is
-    pulled first.
+3.  **Create the container,** with a generated `mongotest-…` name
+    (`dbtest-postgres-…` for PostgreSQL), the label `mongotest=regression`,
+    and a port Docker chooses. A missing image is pulled first.
 
-4.  **Wait until `mongod` answers.** For a replica set, also wait until it
-    accepts writes.
+4.  **Wait until `mongod` answers,** or PostgreSQL accepts connections. For a
+    replica set, also wait until it accepts writes.
 
 5.  **Connect** a client with the container's URI, plus its TLS configuration
     when `WithTLS` is set. Ping the server once. If the connection or the ping
@@ -50,16 +51,19 @@ large table of cases, share one and give each case its own database; see
 
 ## Defaults at a glance
 
-| Setting | Default |
-| --- | --- |
-| Image | `docker.io/library/mongo:8.0`, or `MONGOTEST_IMAGE` |
-| Bind address | `127.0.0.1` for a local daemon |
-| Port | chosen by Docker |
-| Container name | `mongotest-<random>` |
-| Label | `mongotest=regression` |
-| Credentials | none on loopback; a generated root user when published beyond it ([Who can connect](../reference/mongod.md#who-can-connect)) |
-| Start timeout | one minute, not counting a pull |
-| Pull timeout | nine minutes, or `DBTEST_PULL_TIMEOUT` |
+| Setting | MongoDB | PostgreSQL |
+| --- | --- | --- |
+| Image | `docker.io/library/mongo:8.0`, or `MONGOTEST_IMAGE` | `docker.io/library/postgres:18`, or `DBTEST_POSTGRES_IMAGE` |
+| Bind address | `127.0.0.1` for a local daemon | the same |
+| Port | chosen by Docker | the same |
+| Container name | `mongotest-<random>` | `dbtest-postgres-<random>` |
+| Label | `mongotest=regression` | the same |
+| Credentials | none on loopback; a generated root user when published beyond it ([Who can connect](../reference/mongod.md#who-can-connect)) | the `postgres` superuser, with a password generated for each start |
+| Start timeout | one minute, not counting a pull | the same |
+| Pull timeout | nine minutes, or `DBTEST_PULL_TIMEOUT` | the same |
+
+PostgreSQL containers carry MongoDB's label on purpose, so that one command
+finds every container dbtest started.
 
 ## The Docker client
 

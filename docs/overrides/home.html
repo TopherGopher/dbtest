@@ -19,15 +19,15 @@
       <div class="mt-hero__copy">
         <p class="mt-eyebrow">
           <span class="mt-eyebrow__dot"></span>
-          Go &middot; MongoDB &middot; Docker or Podman
+          Go &middot; MongoDB &middot; PostgreSQL &middot; Docker or Podman
         </p>
         <h1 id="mt-hero-title" class="mt-title">
-          A real MongoDB<br>
+          A real database<br>
           for every Go test.
         </h1>
         <p class="mt-lede">
-          dbtest starts a MongoDB container for a Go test, hands you a
-          connected client, and removes the container when the test ends.
+          dbtest starts a MongoDB or PostgreSQL container for a Go test, hands you
+          a connected client, and removes the container when the test ends.
           Each test gets an empty server of its own.
         </p>
         <div class="mt-actions">
@@ -135,8 +135,9 @@
         <p class="mt-kicker">What is in the module</p>
         <h2 id="mt-packages">The packages</h2>
         <p class="mt-section__lede">
-          Tests import <code>mongotest</code>. The Docker client packages
-          underneath are public and can be used on their own.
+          Tests import <code>mongotest</code>, or <code>mongotestv2</code> for
+          driver v2, or <code>pgtest</code> for PostgreSQL. The Docker client
+          packages underneath are public and can be used on their own.
         </p>
       </header>
       <div class="mt-packages">
@@ -149,6 +150,16 @@
           <code>mongod</code>
           <h3>The container, no driver</h3>
           <p><code>Start</code> a container and get its URI, with no MongoDB driver imported.</p>
+        </a>
+        <a class="mt-pkg" href="{{ 'reference/pgtest/' | url }}">
+          <code>pgtest</code>
+          <h3>PostgreSQL for a test</h3>
+          <p><code>Run</code>, <code>Start</code> and <code>Attach</code>: a pgx pool and a <code>*sql.DB</code>, connected, and <code>DatabaseFor</code> for a database per test.</p>
+        </a>
+        <a class="mt-pkg" href="{{ 'reference/postgres/' | url }}">
+          <code>postgres</code>
+          <h3>The PostgreSQL container</h3>
+          <p><code>Start</code> a container and get its URI, with no PostgreSQL driver imported.</p>
         </a>
         <a class="mt-pkg" href="{{ 'docker-clients/' | url }}">
           <code>dockerclient</code>
