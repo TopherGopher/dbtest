@@ -17,8 +17,11 @@ go get github.com/tophergopher/dbtest/mongotestv2  # if you use go.mongodb.org/m
 Starting a new project with no driver yet? Use `mongotestv2`: driver v1 is
 in maintenance.
 
-dbtest needs Go 1.26 or newer, and a running Docker or Podman daemon. Without a
-daemon, the test fails rather than skipping. For Podman, see the
+dbtest needs a running Docker or Podman daemon. Without a daemon, the test
+fails rather than skipping. It needs Go 1.26 or newer, the two
+Go releases the Go team [supports](https://go.dev/doc/devel/release). Each
+module's `go.mod` names the minimum in its `go` line; adding dbtest raises your
+own `go` line to that minimum at most. For Podman, see the
 [Podman guide](https://tophergopher.github.io/dbtest/guides/podman/).
 
 ```go

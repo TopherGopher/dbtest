@@ -1,8 +1,6 @@
 module github.com/tophergopher/dbtest/exporter
 
-go 1.26.8
-
-toolchain go1.27.4
+go 1.26.11
 
 require (
 	github.com/mongodb/mongo-tools v0.0.0-20261117220938-eb3792147072
