@@ -14,8 +14,9 @@ const (
 	// officialNamespace is where Docker Hub keeps its official images, and
 	// what Docker puts before a one-word name such as "mongo".
 	officialNamespace = "library/"
-	// registryPublicECR mirrors the Docker official images without Docker
-	// Hub's pull rate limits.
+	// registryPublicECR mirrors the Docker official images. It limits pulls
+	// by clients that are not logged in, so a pull of an image named on it
+	// asks Docker Hub and ghcr.io too.
 	registryPublicECR = "public.ecr.aws"
 
 	// repositoryOfficial is the Docker official MongoDB image.
@@ -30,18 +31,14 @@ const (
 	// repositoryAtlasLocal is Atlas Local: mongod with Atlas Search.
 	repositoryAtlasLocal = "mongodb/mongodb-atlas-local"
 
-	// defaultVersion is the default tag for a repository that publishes plain
-	// version tags. It names a minor version so that every image family
-	// defaults to the same server.
+	// defaultVersion is the tag of the image a start with no image runs. It
+	// names a minor version so that the default is the same server everywhere.
 	defaultVersion = "8.0"
-	// defaultVersionUBI is the default for MongoDB's own builds, whose tags
-	// all name an OS variant.
-	defaultVersionUBI = "8.0-ubi9"
 )
 
-// The known images. Each names no version, so a start runs the image's
-// default. Derive from one with its With methods, which return a copy; do
-// not assign to their fields.
+// The known images. Each names no version, so a start runs its latest tag.
+// Derive from one with its With methods, which return a copy; do not assign
+// to their fields.
 //
 //	mongod.ImageCommunity.WithVersion("8.0-ubi8")
 var (
@@ -62,7 +59,8 @@ var (
 )
 
 // MongoImage is an image in three parts, so one can change without restating
-// the others. Any part may be empty; a start fills it in.
+// the others. Any part may be empty; a start fills in the registry and the
+// repository, and an empty version runs the latest tag.
 //
 //	mongod.ImageCommunity.WithVersion("8.0-ubi8")                        // from a known image
 //	mongod.MustParseMongoImage("public.ecr.aws/docker/library/mongo:8")  // from a constant
@@ -149,14 +147,6 @@ func (m MongoImage) hasBareVersionTags() bool {
 	return !m.is(repositoryCommunity) && !m.is(repositoryEnterprise)
 }
 
-// defaultTag returns the version this repository gets when none is given.
-func (m MongoImage) defaultTag() string {
-	if m.hasBareVersionTags() {
-		return defaultVersion
-	}
-	return defaultVersionUBI
-}
-
 // is reports whether this is a known image: its repository is the known
 // one, or ends in it after a slash, which is how a registry proxy serves it.
 func (m MongoImage) is(repository string) bool {
@@ -175,7 +165,8 @@ func (m MongoImage) is(repository string) bool {
 //	"localhost:5000/team/mongo:8"            a registry with a port
 //	"mongo@sha256:..."                       pinned by digest
 //
-// A lone word is a version if it starts with a digit or is "latest".
+// A lone word is a version if it starts with a digit or is "latest". One that
+// starts with "v" and a digit, such as "v8", is refused: write "8".
 func ParseMongoImage(ref string) (MongoImage, error) {
 	return parseImage("ParseMongoImage", ref)
 }
@@ -185,7 +176,7 @@ func ParseMongoImage(ref string) (MongoImage, error) {
 func parseImage(source, ref string) (MongoImage, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return MongoImage{}, ErrEmptyImage
+		return MongoImage{}, emptyImage(source)
 	}
 	image, reason := splitReference(ref)
 	if reason != nil {
@@ -201,6 +192,8 @@ func splitReference(ref string) (MongoImage, error) {
 	switch {
 	case strings.Contains(ref, "://"):
 		return MongoImage{}, errImageHasScheme
+	case isVersionWithV(ref):
+		return MongoImage{}, errLeadingV
 	case isLoneVersion(ref):
 		return loneVersion(ref)
 	}
@@ -240,6 +233,16 @@ func (m MongoImage) qualified() MongoImage {
 		m.Repository = officialNamespace + m.Repository
 	}
 	return m
+}
+
+// isVersionWithV reports whether a reference is one word that starts with a
+// v and a digit, such as "v8". It is a version written as Go modules write
+// them, which no official image's name is.
+func isVersionWithV(ref string) bool {
+	if strings.ContainsAny(ref, "/:@") {
+		return false
+	}
+	return len(ref) > 1 && ref[0] == 'v' && isDigit(rune(ref[1]))
 }
 
 // isLoneVersion reports whether a reference is a version and nothing else.

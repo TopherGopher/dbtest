@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerclient"
 	"github.com/tophergopher/dbtest/dockermock"
+	"github.com/tophergopher/dbtest/internal/pull"
 	"github.com/tophergopher/dbtest/mongod"
 )
 
@@ -455,4 +456,123 @@ func TestTheImagesVariableAppliesOnlyWhenNoOptionNamesAnImage(t *testing.T) {
 	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithImage("7.0").WithPullInOrder()), "the image pulls")
 
 	assert.Equal(t, []string{"docker.io/library/mongo:7.0"}, pulled(m), "an option naming a version decides the image")
+}
+
+func TestWithVersionAndNoRegistriesPullsAsWithImageDoes(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithVersion("7.0").WithPullInOrder()), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/mongo:7.0"}, pulled(m), "Docker Hub is asked first, and serves the image")
+}
+
+func TestWithVersionPullsFromTheRegistriesGivenInOrderAndNothingElse(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	notFound := &dockerclient.StatusError{StatusCode: 404, Method: "POST", Path: "/images/create", Message: "manifest unknown"}
+	m.ImagePullFunc = func(_ context.Context, ref string) error {
+		if strings.HasPrefix(ref, "ghcr.io/") {
+			return notFound
+		}
+		return nil
+	}
+	opts := mongod.DefaultOptions().WithDocker(m).WithVersion("7.0", "ghcr.io/tophergopher/dbtest", "public.ecr.aws/docker", "docker.io")
+
+	require.NoError(t, mongod.PullImage(context.Background(), opts), "the second registry serves the image")
+
+	assert.Equal(t, []string{"ghcr.io/tophergopher/dbtest/library/mongo:7.0", "public.ecr.aws/docker/library/mongo:7.0"}, pulled(m),
+		"the registries in order, a missing image at the first does not stop the pull, and no other registry is added")
+}
+
+func TestWithVersionNamesTheRegistriesOfAnImageFamilyByItsDockerHubPath(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	opts := mongod.DefaultOptions().WithDocker(m).WithMongoImage(mongod.ImageCommunity).WithVersion("8.0-ubi9", "quay.io")
+
+	require.NoError(t, mongod.PullImage(context.Background(), opts), "the image pulls")
+
+	assert.Equal(t, []string{"quay.io/mongodb/mongodb-community-server:8.0-ubi9"}, pulled(m), "the path on Docker Hub follows the registry")
+}
+
+func TestWithVersionPullsADigestAsNameAtDigest(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithVersion(digestForTests, "docker.io")), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/mongo@" + digestForTests}, pulled(m), "a digest is joined with @")
+}
+
+func TestWithVersionUsesAnImageTheDaemonHasUnderAnyRegistrysName(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	m.ImageInspectFunc = func(_ context.Context, ref string) (dockerclient.ImageInspect, error) {
+		if ref == "public.ecr.aws/docker/library/mongo:7.0" {
+			return dockerclient.ImageInspect{}, nil
+		}
+		return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
+	}
+
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithVersion("7.0", "docker.io", "public.ecr.aws/docker")),
+		"an image the daemon has needs no pull")
+
+	assert.Empty(t, pulled(m), "so no registry is asked")
+}
+
+func TestWithVersionIsNotCombinedWithTheImagesVariable(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	t.Setenv(mongod.EnvImages, "ghcr.io/tophergopher/dbtest/library/mongo:8.0")
+
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithVersion("7.0", "docker.io")), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/mongo:7.0"}, pulled(m), "an option naming a version decides the registries")
+}
+
+func TestALaterWithVersionReplacesTheEarlierRegistries(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	opts := mongod.DefaultOptions().WithDocker(m).WithVersion("8.0", "ghcr.io/tophergopher/dbtest").WithVersion("7.0").WithPullInOrder()
+
+	require.NoError(t, mongod.PullImage(context.Background(), opts), "the image pulls")
+
+	assert.Equal(t, []string{"docker.io/library/mongo:7.0"}, pulled(m), "the library's registries are asked again, Docker Hub first")
+}
+
+func TestAPullFromListedRegistriesThatAllLackTheImageReturnsEachFailure(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error {
+		return &dockerclient.StatusError{StatusCode: 404, Method: "POST", Path: "/images/create", Message: "manifest unknown"}
+	}
+
+	err := mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithVersion("7.0", "docker.io", "ghcr.io/tophergopher/dbtest"))
+
+	var failed *pull.SourcesError
+	assert.ErrorAs(t, err, &failed, "the error holds what each registry said")
+}
+
+func TestWithVersionAndRegistriesTakeTheImageFromTheEnvironment(t *testing.T) {
+	mongod.SetPullWait(t, noWait)
+	m := pullMock(t)
+	missingImage(m)
+	m.ImagePullFunc = func(context.Context, string) error { return nil }
+	t.Setenv(mongod.EnvImage, "mongodb/mongodb-community-server")
+
+	require.NoError(t, mongod.PullImage(context.Background(), mongod.DefaultOptions().WithDocker(m).WithVersion("8.0-ubi9", "quay.io")), "the image pulls")
+
+	assert.Equal(t, []string{"quay.io/mongodb/mongodb-community-server:8.0-ubi9"}, pulled(m), "the image is the environment's, at the version and registry given")
 }

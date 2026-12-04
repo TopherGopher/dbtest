@@ -48,7 +48,7 @@ func exampleDocker() (dockerclient.Client, func()) {
 	// started without credentials never asks.
 	go acceptAll(listener, enforcingMongod)
 
-	fake := dockermock.NewFake(dockermock.WithImages("docker.io/library/mongo:8.0", "docker.io/library/mongo:7.0", "mirror.corp.example/mongo:8.0"))
+	fake := dockermock.NewFake(dockermock.WithImages("docker.io/library/mongo:8.0", "docker.io/library/mongo:7.0", "mirror.corp.example/mongo:latest", "ghcr.io/tophergopher/dbtest/library/mongo:7.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"))
 	return stage{Fake: fake, port: listener.Addr().(*net.TCPAddr).Port}, func() { _ = listener.Close() }
 }
 
@@ -172,8 +172,34 @@ func ExampleOptions() {
 	// docker.io/library/mongo:7.0 ""
 }
 
+// WithVersion with no registries names the version of the image. With
+// registries it pulls from them alone, in the order given, and the image is
+// named on the first: a registry is a host and an optional path, and the
+// image's Docker Hub path follows it.
+func ExampleOptions_WithVersion() {
+	docker, closeDocker := exampleDocker()
+	defer closeDocker()
+	ctx := context.Background()
+
+	for _, opts := range []mongod.Options{
+		mongod.DefaultOptions().WithVersion("8.0"),
+		mongod.DefaultOptions().WithVersion("8.0", "ghcr.io/tophergopher/dbtest"),
+	} {
+		c, err := mongod.StartWithOptions(ctx, opts.WithDocker(docker))
+		if err != nil {
+			fmt.Println("cannot start mongod:", err)
+			return
+		}
+		defer c.Stop(context.Background())
+		fmt.Println(c.Image())
+	}
+	// Output:
+	// docker.io/library/mongo:8.0
+	// ghcr.io/tophergopher/dbtest/library/mongo:8.0
+}
+
 // A version on its own keeps the default image, and a repository on its own
-// keeps the default version, which is how to pull through a mirror.
+// runs its latest tag, which is how to pull through a mirror.
 func ExampleOptions_WithImage() {
 	docker, closeDocker := exampleDocker()
 	defer closeDocker()
@@ -197,7 +223,7 @@ func ExampleOptions_WithImage() {
 	fmt.Println(mirrored.Image())
 	// Output:
 	// docker.io/library/mongo:7.0
-	// mirror.corp.example/mongo:8.0
+	// mirror.corp.example/mongo:latest
 }
 
 func ExampleOptions_WithAuth() {

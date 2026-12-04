@@ -118,6 +118,9 @@ func TestAPullThatOutlastsThePullTimeoutFails(t *testing.T) {
 			require.ErrorAs(t, err, &failed, "a pull that runs out of time is reported like any failed pull")
 			assert.Equal(t, mongod.OpPullImage, failed.Op, "it says the pull is what failed")
 			assert.ErrorIs(t, err, context.DeadlineExceeded, "because it ran out of time")
+			if name == "by a start" {
+				assert.NotErrorIs(t, err, mongod.ErrNotReady, "the caller's context is live, so the pull timeout is the advice")
+			}
 			assert.LessOrEqual(t, len(m.CallsTo("ContainerCreate")), 1, "no container is asked for once the pull has failed")
 			assert.Empty(t, m.CallsTo("ContainerStart"), "and nothing is started")
 		})
@@ -155,4 +158,8 @@ func TestTheCallersContextEndsAPullBeforeThePullTimeout(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled, "the caller cancelling ends the pull at once")
 	assert.NotErrorIs(t, err, context.DeadlineExceeded, "and it is not reported as the pull timeout running out")
+	assert.ErrorIs(t, err, mongod.ErrNotReady, "a start whose context ended is not ready, whichever step it was in")
+	var failed *mongod.StartError
+	require.ErrorAs(t, err, &failed, "the pull's own failure is inside")
+	assert.Equal(t, mongod.OpPullImage, failed.Op, "and says the pull is where it ended")
 }

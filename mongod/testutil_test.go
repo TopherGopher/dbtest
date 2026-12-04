@@ -485,12 +485,15 @@ func rootUser(t testing.TB, request dockerclient.ContainerConfig) (username, pas
 type testStandIn struct {
 	testing.TB
 	cleanups []func()
+	logged   []string
 	failures []error
 	failed   bool
 	stopped  bool
 }
 
 func (s *testStandIn) Cleanup(f func()) { s.cleanups = append(s.cleanups, f) }
+
+func (s *testStandIn) Log(args ...any) { s.logged = append(s.logged, fmt.Sprint(args...)) }
 
 func (s *testStandIn) Fail() { s.failed = true }
 

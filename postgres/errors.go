@@ -38,6 +38,9 @@ var (
 	// ErrEmptyImage: WithImage was given an empty reference.
 	ErrEmptyImage error = &optionError{option: "WithImage", problem: "the reference is empty",
 		fix: `Pass one such as WithImage("postgres:17"), or leave the option out to get the default`}
+	// ErrEmptyVersion: WithVersion was given an empty version.
+	ErrEmptyVersion error = &optionError{option: "WithVersion", problem: "the version is empty",
+		fix: `Pass one such as WithVersion("17"), or leave the option out to get the default`}
 	// ErrEmptyHostIP: WithHostIP was given an empty address.
 	ErrEmptyHostIP error = &optionError{option: "WithHostIP", problem: "the address is empty",
 		fix: `Pass one such as WithHostIP("172.17.0.1"), or leave the option out to have it worked out`}
@@ -60,6 +63,30 @@ func (e *optionError) Is(target error) bool { return target == dockerclient.ErrI
 func invalidImage(source, ref string) error {
 	return &optionError{option: source, problem: strconv.Quote(ref) + " is not an image reference",
 		fix: `Write [registry/]repository[:tag] in lower case, such as "postgres:17-alpine", or only a version such as "17"`}
+}
+
+// badVersion reports a WithVersion version that cannot be used.
+func badVersion(version, problem string) error {
+	return &optionError{option: "WithVersion", problem: strconv.Quote(version) + " " + problem,
+		fix: `Pass a tag such as "17" or "pg17", or a digest such as "sha256:" followed by 64 hex digits`}
+}
+
+// badRegistry reports a WithVersion registry that cannot be used.
+func badRegistry(registry, problem string) error {
+	return &optionError{option: "WithVersion", problem: "the registry " + strconv.Quote(registry) + " " + problem,
+		fix: `Pass a host with an optional path, such as "docker.io" or "ghcr.io/tophergopher/dbtest", or leave the registries out`}
+}
+
+// registriesForAnotherRegistry reports registries given for an image that
+// already names its own, which leaves it unclear which to use.
+func registriesForAnotherRegistry(name string) error {
+	return &optionError{option: "WithVersion", problem: "registries were given, but the image " + strconv.Quote(name) + " names a registry of its own",
+		fix: `Name the image without a registry, as in WithImage("postgis/postgis"), or leave the registries out`}
+}
+
+func versionWithV(source, ref string) error {
+	return &optionError{option: source, problem: strconv.Quote(ref) + " is not a version, because it starts with a v",
+		fix: `Write it without the v, such as "17"`}
 }
 
 func invalidPort(port int) error {
@@ -109,8 +136,8 @@ const (
 // StartError says which step of a start failed. Op is one of OpPullImage,
 // OpCreate, OpStart and OpInspect. Name is the container, empty for a pull
 // by PullImage. Image is the image reference and Err the cause. If the
-// start timeout cut a step short, its StartError is the LastErr of a
-// [NotReadyError].
+// start timeout or the caller's context cut a step short, its StartError is
+// the LastErr of a [NotReadyError].
 type StartError = container.StartError
 
 // UnpublishedPortError names a container port with no host port: Port, the

@@ -2,6 +2,7 @@ package pull
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -58,6 +59,9 @@ func TestOnlyTheCopiedImagesAreLookedForOnGHCR(t *testing.T) {
 	cases := []struct{ ref, want string }{
 		{"mongo:8.0", "ghcr.io/tophergopher/dbtest/library/mongo:8.0"},
 		{"mongo:4.4", "ghcr.io/tophergopher/dbtest/library/mongo:4.4"},
+		{"mongo:5.0", "ghcr.io/tophergopher/dbtest/library/mongo:5.0"},
+		{"mongo:8.3", "ghcr.io/tophergopher/dbtest/library/mongo:8.3"},
+		{"mongo:9.0", "ghcr.io/tophergopher/dbtest/library/mongo:9.0"},
 		{"docker.io/library/postgres:17", "ghcr.io/tophergopher/dbtest/library/postgres:17"},
 		{"mongodb/mongodb-atlas-local:8.0", "ghcr.io/tophergopher/dbtest/mongodb/mongodb-atlas-local:8.0"},
 	}
@@ -114,6 +118,20 @@ func TestTheCopyJobCopiesExactlyTheImagesPullsLookForOnGHCR(t *testing.T) {
 
 	assert.ElementsMatch(t, CopiedImages, listed, "the job copies every image pulls look for on ghcr.io, and nothing else")
 	assert.Contains(t, string(workflow), "copy-images.sh "+CopiesRegistry, "the job copies to the registry pulls look in")
+}
+
+// The Go workflow tests each version in its mongod-versions matrix with the
+// copy of that version's image, so every one must be copied.
+func TestEveryVersionTheGoWorkflowTestsIsCopied(t *testing.T) {
+	workflow, err := os.ReadFile("../../.github/workflows/go.yml")
+	require.NoError(t, err, "the Go workflow is in the repository")
+	match := regexp.MustCompile(`(?m)^\s+mongo: \[(.*)\]$`).FindStringSubmatch(string(workflow))
+	require.NotNil(t, match, "the workflow lists the MongoDB versions it tests in a matrix")
+	versions := regexp.MustCompile(`\d+\.\d+`).FindAllString(match[1], -1)
+	require.NotEmpty(t, versions, "the matrix lists versions")
+	for _, v := range versions {
+		assert.Contains(t, CopiedImages, "library/mongo:"+v, "the version the Go workflow tests is copied to ghcr.io")
+	}
 }
 
 // An image reference comes from the caller or the environment, so the

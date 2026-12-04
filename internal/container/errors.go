@@ -30,9 +30,9 @@ const (
 )
 
 // StartError says which step of a start failed, and wraps its cause. If the
-// start timeout cut a step short, its StartError is the LastErr of a
-// NotReadyError. Image packages re-export it, so its fields and message are
-// public API.
+// start timeout or the caller's context cut a step short, its StartError is
+// the LastErr of a NotReadyError. Image packages re-export it, so its fields
+// and message are public API.
 type StartError struct {
 	Op    string // the step that failed, such as OpCreate
 	Name  string // the container name, or "" for a pull outside a start

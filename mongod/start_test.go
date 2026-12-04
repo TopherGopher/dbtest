@@ -697,6 +697,7 @@ func TestACreationCutShortIsRemovedByItsGeneratedName(t *testing.T) {
 	assert.True(t, live, "on a context that is not the one that ended")
 	assert.True(t, bounded, "and that has a deadline, so a stalled daemon cannot hang the caller")
 	assert.Empty(t, logger.about("error", "container", name), "a container that was never created is not reported as left behind")
+	assert.Empty(t, logger.at("warn"), "a generated name is removed, so there is nothing to warn about")
 }
 
 func TestACreationCutShortThatCannotBeRemovedIsLogged(t *testing.T) {
@@ -725,10 +726,13 @@ func TestACreationCutShortUnderAGivenNameRemovesNothing(t *testing.T) {
 		return "", nil, ctx.Err()
 	}
 
-	err := startWithin(t, 5*time.Second, mongod.DefaultOptions().WithDocker(m).WithName("orders-db").WithStartTimeout(50*time.Millisecond))
+	logger := &levelLogger{}
+
+	err := startWithin(t, 5*time.Second, mongod.DefaultOptions().WithDocker(m).WithLogger(logger).WithName("orders-db").WithStartTimeout(50*time.Millisecond))
 
 	require.Error(t, err, "the start fails")
 	assert.Empty(t, m.CallsTo("ContainerRemove"), "nothing is removed by a name the caller chose")
+	assert.Len(t, logger.about("warn", "container", "orders-db"), 1, "but the caller is told the container may exist")
 }
 
 // A removal holds the container's lock while the daemon works, so it must

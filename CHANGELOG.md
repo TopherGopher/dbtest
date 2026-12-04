@@ -73,6 +73,37 @@ what to do if it affects you.
   killed leaves it behind. `TLSConfig()` still works, and code that passes it
   as well as the URI is unaffected.
 
+### Starts and shutdown that cope with an ended context
+
+- **`ReapRunningContainers` removes containers even if its context has ended,**
+  in `mongod` and `postgres`. It takes up to 30 seconds, as `Stop` does, so a
+  shutdown can pass a context that a signal has cancelled. Before, it removed
+  nothing and stopped tracking the containers. A teardown that ends its
+  goroutine, as `t.FailNow` in a logger does, no longer makes
+  `ReapRunningContainers` hang.
+- **A start whose context ends during the image pull now matches
+  `ErrNotReady`,** as it does at every other step. `errors.As` still finds the
+  pull's `*StartError` inside the `*NotReadyError`. A pull that fails for its
+  own reason is reported as before, and so is one that exceeds its pull
+  timeout.
+- **A start cut short under a name set with `WithName` logs a warning** that a
+  container with that name may exist, with the `docker rm -fv` command that
+  removes it. dbtest still removes only a name it generated.
+
+### `Run` says when the image is being pulled
+
+- **With no logger set, `Run` and `RunWithOptions` write the "image is being
+  pulled" message to the test's log,** in `mongod`, `postgres`, `mongotest`,
+  `mongotestv2` and `pgtest`, so a first run does not look hung.
+- **A failed start in `mongotest.Run`, `mongotestv2.Run` and `pgtest.Run` now
+  fails the test with the message of `mongod` or `postgres`:** `mongod: cannot
+  start MongoDB: ...` or `postgres: cannot start PostgreSQL: ...`. Before,
+  the two MongoDB wrappers began `mongotest:` or `mongotestv2:`, and `pgtest`
+  gave the bare error. A failure to connect the wrapper's own client now reads
+  `mongotest: cannot connect to MongoDB: ...` (`mongotestv2:` in v2). Match
+  with `errors.Is` or `errors.As`, not on a prefix. If you match on the old
+  prefix, update it.
+
 ### The two Docker clients share their tar writer and exit-code wait
 
 - **`dockerclient.WriteTar(w, files)` builds the tar archive that copies
@@ -170,6 +201,49 @@ what to do if it affects you.
   and `BenchFactory` is another name for it,** so one function serves both
   `Conformance` and `Benchmarks`. A factory that takes `*testing.T` or
   `*testing.B` no longer compiles: change its parameter to `testing.TB`.
+
+### An image named without a version runs `latest`, and `WithVersion` names a version
+
+- **Changed in `mongod`: an image named without a version now runs its
+  `latest` tag.** That is what a name with no tag means to Docker, and what it
+  already means in `postgres`. Before, `WithImage("mongo")` ran `mongo:8.0`.
+  A start that names no image still runs `docker.io/library/mongo:8.0`, and
+  `WithImage("7.0")` still runs `mongo:7.0`. If you relied on a name meaning
+  8.0, write `WithImage("mongo:8.0")` or `WithVersion("8.0")`, or leave the
+  option out. If you passed a known image by itself, name its version:
+  `WithMongoImage(mongod.ImageCommunity)` now runs `latest`, so write
+  `WithMongoImage(mongod.ImageCommunity.WithVersion("8.0-ubi9"))`. This
+  covers `MONGOTEST_IMAGE`, and entries of `MONGOTEST_IMAGES`, that name no
+  version too.
+- **`WithVersion(version, registries...)` in `mongod` and `postgres`** names
+  a tag, such as `"7.0"` or `"pg17"`, or a digest, written `sha256:` followed
+  by 64 hex digits, and optionally the registries to pull from. A registry is
+  a host and an optional path, such as `ghcr.io/tophergopher/dbtest`; the
+  image's Docker Hub path is added after it. With no registries, a pull asks
+  the registries `WithImage` does. With some, it asks exactly those, in the
+  order given, and nothing else, in every round: a round asks each registry
+  once, and a pull repeats rounds until one provides the image. That is the
+  option form of `MONGOTEST_IMAGES` and `DBTEST_POSTGRES_IMAGES`.
+  `mongotest`, `mongotestv2` and `pgtest` get the method too, because their
+  `Options` type is the same. Invalid arguments are refused before anything
+  starts, with an error that matches `dockerclient.ErrInvalidArgument`. An
+  empty version also matches the new `ErrEmptyVersion` of each package.
+- **Changed in `postgres`: a version given before an image now applies to
+  it.** `WithImage("17").WithImage("postgis/postgis")` used to run
+  `postgis/postgis`, at `latest`. It now runs `postgis/postgis:17`, as
+  `mongod` already did. To run `latest`, leave out the earlier version.
+- **A tag given to `WithImage` carries over to a later `WithImage` that names
+  none,** in `mongod` and `postgres`.
+  `WithImage("postgres:17-alpine").WithImage("pgvector/pgvector")` runs
+  `pgvector/pgvector:17-alpine`. To run another tag, name it in the later
+  call.
+- **A version written with a leading `v`, such as `"v8"` or `"v17"`, is
+  refused** by `WithImage` and `ParseMongoImage` in `mongod`, and by
+  `WithImage` in `postgres`. It was read as an image name, and the pull
+  failed. Write it without the `v`. The same holds for the variables that
+  give an image. A `mongod.MongoImage` value is not checked.
+- **`ParseMongoImage("")` returns an error that names `ParseMongoImage`,**
+  not `WithImage`. It still matches `mongod.ErrEmptyImage`.
 
 ### Pulls ask every registry, in a random order, until the image arrives
 

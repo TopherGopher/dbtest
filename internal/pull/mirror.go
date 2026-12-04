@@ -34,10 +34,14 @@ var OfficialImages = HubMirror("library", "public.ecr.aws/docker")
 var CopiedImages = []string{
 	"library/mongo:8.0",
 	"library/mongo:8",
+	"library/mongo:9.0",
+	"library/mongo:8.3",
 	"library/mongo:7.0",
 	"library/mongo:6.0",
+	"library/mongo:5.0",
 	"library/mongo:4.4",
 	"mongodb/mongodb-community-server:8.0-ubi9",
+	"mongodb/mongodb-community-server:8.0-ubi9-slim",
 	"mongodb/mongodb-atlas-local:8.0",
 	"mongodb/mongodb-enterprise-server:8.0-ubi9",
 	"library/postgres:18",
@@ -106,12 +110,9 @@ func dockerHubPath(ref string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	registry, path := splitRegistry(parsed.Name)
-	if !slices.Contains(dockerHubNames, registry) {
+	path, onHub := HubRepository(parsed.Name)
+	if !onHub {
 		return "", false
-	}
-	if !strings.Contains(path, "/") {
-		path = "library/" + path
 	}
 	return path + versionSuffix(parsed), true
 }

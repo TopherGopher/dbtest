@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/internal/reaper"
 	"github.com/tophergopher/dbtest/postgres"
 )
 
@@ -186,6 +187,19 @@ func TestReapRunningContainersRemovesWhatIsStillUp(t *testing.T) {
 	assert.Equal(t, c.ID(), removes[0].Args[0], "by its id")
 }
 
+func TestReapRunningContainersWithAnEndedContextStillRemoves(t *testing.T) {
+	m, _ := readyMock(t)
+	m.ContainerRemoveFunc = func(ctx context.Context, _ string, _ dockerclient.RemoveOptions) error { return ctx.Err() }
+	c := mustStart(t, m, postgres.DefaultOptions())
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	require.NoError(t, postgres.ReapRunningContainers(ended), "a shutdown can pass a context a signal has cancelled")
+
+	assert.Len(t, m.CallsTo("ContainerRemove"), 1, "the container nobody stopped is removed")
+	assert.NotContains(t, reaper.Names(), c.Name(), "and no longer registered")
+}
+
 func TestPrintingAContainerHidesThePassword(t *testing.T) {
 	m, _ := readyMock(t)
 	c := mustStart(t, m, postgres.DefaultOptions())
@@ -300,9 +314,10 @@ func TestACreationCutShortIsRemovedOnlyByAGeneratedName(t *testing.T) {
 	for name, tc := range map[string]struct {
 		opts       postgres.Options
 		wantRemove bool
+		wantWarn   int
 	}{
-		"a generated name": {opts: postgres.DefaultOptions(), wantRemove: true},
-		"a chosen name":    {opts: postgres.DefaultOptions().WithName("orders-db"), wantRemove: false},
+		"a generated name": {opts: postgres.DefaultOptions(), wantRemove: true, wantWarn: 0},
+		"a chosen name":    {opts: postgres.DefaultOptions().WithName("orders-db"), wantRemove: false, wantWarn: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _ := readyMock(t)
@@ -311,9 +326,12 @@ func TestACreationCutShortIsRemovedOnlyByAGeneratedName(t *testing.T) {
 				return "", nil, ctx.Err()
 			}
 
-			_, err := start(t, m, tc.opts.WithStartTimeout(100*time.Millisecond))
+			logger := &levelLogger{}
+
+			_, err := start(t, m, tc.opts.WithLogger(logger).WithStartTimeout(100*time.Millisecond))
 
 			require.ErrorIs(t, err, postgres.ErrNotReady, "the start ran out of time")
+			assert.Len(t, logger.about("warn", "container", "orders-db"), tc.wantWarn, "the caller is warned only about a name they chose")
 			createdName, _ := m.CallsTo("ContainerCreate")[0].Args[0].(string)
 			var removedByName bool
 			for _, call := range m.CallsTo("ContainerRemove") {

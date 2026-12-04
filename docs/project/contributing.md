@@ -35,6 +35,25 @@ go test -race ./...                     # root module
 Integration tests need a Docker daemon, and pull the images they use. Without
 a daemon they fail rather than skip.
 
+CI also checks every module for known vulnerabilities in the code it calls,
+with `govulncheck`, which `.github/tools/go.mod` pins. Run it from the
+repository root, in each module:
+
+```sh
+for dir in . mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
+  echo "== $dir"
+  (cd .github/tools && go tool govulncheck -C "$PWD/../../$dir" ./...)
+done
+```
+
+A new advisory can fail the job on code that has not changed. In the job's
+log, each module's section starts with `== <module>`, and a module that calls
+a vulnerable function ends with `govulncheck` exiting with status 3 and
+naming the advisory. Update the dependency or the Go release it names. If the
+advisory has no fixed version yet, open an issue that names it, and leave the
+job failing until a fixed version exists and a pull request adopts it.
+`govulncheck` cannot ignore a single finding.
+
 ### Benchmarks and fuzzing
 
 The Docker client benchmarks run against an in-process fake Docker daemon,
@@ -118,15 +137,23 @@ what it has fetched.
     which no root version up to v0.3.0 has, so a `pgtest` tag must require
     the root version released with it.
 
-2. Publish a full GitHub release, not a pre-release, with a new tag `vX.Y.Z`
-   on that pull request's merge commit. The release creates the root module's
-   tag, and publishing it starts the Release workflow
-   (`.github/workflows/release.yml`). The workflow checks that the commit is
-   on `main`, that `vX.Y.Z` is the highest version tag, that all five
+2. Check that the Go workflow (`.github/workflows/go.yml`) passed on that
+   pull request's merge commit: run
+   `.github/scripts/check-go-workflow.sh "$(git rev-parse <commit>)"`, or look
+   at the commit's checks on GitHub. The release workflow cannot undo the root
+   tag, so this check must come first.
+
+3. Publish a full GitHub release, not a pre-release, with a new tag `vX.Y.Z`
+   on that merge commit. The release creates the root module's tag, and
+   publishing it starts the Release workflow
+   (`.github/workflows/release.yml`).
+
+   The workflow checks that the commit is on `main`, that its Go workflow
+   (`go.yml`) passed, that `vX.Y.Z` is the highest version tag, that all five
    modules require it, and, while `mongotest/exporter` exists, that it
    requires `exporter` at the same version. It then tags the modules other
-   than the root on the same commit, pushes the tags together, and asks the
-   Go module proxy for every module's version. It does nothing for a
+   than the root on the same commit, pushes the tags together, and asks the Go
+   module proxy for every module's version. It does nothing for a
    pre-release.
 
 Publish the release as soon as a new module reaches `main`. Until it is
@@ -196,6 +223,9 @@ from the Actions page.
 - **When a default image changes, or a test needs a new image,** add it to
   the workflow's matrix and to `pull.CopiedImages`. Make the new package
   public after the next run.
+- **When the versions in the `mongod-versions` matrix of `go.yml` change,**
+  update the Copy images matrix in `.github/workflows/copy-images.yml` and
+  `pull.CopiedImages` to match.
 - **If a job fails,** its log says why its image was not copied. The other
   jobs still copy theirs. Each image is copied from its mirror,
   ECR Public or quay.io. If the mirror still cannot be read or copied from

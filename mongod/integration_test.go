@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerapi"
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/internal/pull"
 	"github.com/tophergopher/dbtest/mongod"
 )
 
@@ -50,6 +51,26 @@ func liveDocker(t testing.TB) (dockerclient.Client, context.Context) {
 	return client, ctx
 }
 
+// The known images, each at a tag the copies on ghcr.io hold, so no test
+// pulls latest.
+var (
+	officialImage   = mongod.ImageDockerHub.WithVersion("8.0")
+	communityImage  = mongod.ImageCommunity.WithVersion("8.0-ubi9")
+	enterpriseImage = mongod.ImageEnterprise.WithVersion("8.0-ubi9")
+	atlasLocalImage = mongod.ImageAtlasLocal.WithVersion("8.0")
+	communitySlim   = mongod.ImageCommunity.WithVersion("8.0-ubi9-slim")
+	legacyShell     = mongod.MustParseMongoImage("mongo:4.4")
+)
+
+// A test that pulls an image no copy holds depends on Docker Hub and ECR
+// Public alone, which limit pulls. It needs no daemon.
+func TestEveryImageTheIntegrationTestsStartHasACopyOnGHCR(t *testing.T) {
+	for _, image := range []mongod.MongoImage{officialImage, communityImage, enterpriseImage, atlasLocalImage, communitySlim, legacyShell} {
+		_, ok := pull.Copies.Name(image.Reference())
+		assert.True(t, ok, "%s has no copy on ghcr.io, so a test that starts it can fail on a registry's pull limit", image.Reference())
+	}
+}
+
 // requireImage has the daemon fetch an image before a test needs it, the way
 // a caller would in TestMain, and returns the name the daemon has it under:
 // that of whichever registry provided it.
@@ -68,15 +89,13 @@ func requireImage(t testing.TB, ctx context.Context, docker dockerclient.Client,
 // registryNames returns the names a pull of an image on Docker Hub may leave
 // it under: Docker Hub's, its mirror's and its copy's on ghcr.io.
 func registryNames(ref string) []string {
-	path, onHub := strings.CutPrefix(ref, "docker.io/")
-	if !onHub {
-		return []string{ref}
+	names := []string{ref}
+	for _, mirror := range []pull.Mirror{pull.OfficialImages, pull.HubMirror("mongodb", "quay.io"), pull.Copies} {
+		if name, ok := mirror.Name(ref); ok {
+			names = append(names, name)
+		}
 	}
-	mirror := "public.ecr.aws/docker/" + path
-	if strings.HasPrefix(path, "mongodb/") {
-		mirror = "quay.io/" + path
-	}
-	return []string{ref, mirror, "ghcr.io/tophergopher/dbtest/" + path}
+	return names
 }
 
 // runLabel is a label unique to one test, so the check for containers left
@@ -186,12 +205,12 @@ func TestIntegrationAReplicaSetAcceptsWritesWhenStartReturns(t *testing.T) {
 }
 
 // Images before MongoDB 5.0 have only the legacy mongo shell, so this is the
-// one start that initiates a set with it. The image comes from public ECR
-// because Docker Hub limits pulls, and requireImage fetches it on a first run.
+// one start that initiates a set with it. The image is named by its version
+// alone, so a pull asks every registry, and requireImage fetches it on a first run.
 func TestIntegrationAReplicaSetIsInitiatedWithTheLegacyShell(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	legacy := mongod.ImagePublicECR.WithVersion("4.4")
+	legacy := mongod.MustParseMongoImage("4.4")
 	requireImage(t, ctx, docker, legacy)
 
 	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(legacy).WithReplicaSet("rs0").WithLabel(key, value))
@@ -280,9 +299,9 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 		// replicaSet is left empty for an image that will not accept the flag.
 		replicaSet string
 	}{
-		{name: "docker hub official", image: mongod.ImageDockerHub, replicaSet: "rs0"},
-		{name: "mongodb community server", image: mongod.ImageCommunity, replicaSet: "rs0"},
-		{name: "atlas local", image: mongod.ImageAtlasLocal},
+		{name: "docker hub official", image: officialImage, replicaSet: "rs0"},
+		{name: "mongodb community server", image: communityImage, replicaSet: "rs0"},
+		{name: "atlas local", image: atlasLocalImage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -298,8 +317,8 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 			require.NoError(t, err, "%s starts", tc.image)
 			t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
-			assert.Equal(t, tc.image, c.MongoImage().WithVersion(""), "the container runs the image the constant names")
-			assert.NotEmpty(t, c.MongoImage().Version, "at the default version")
+			assert.Equal(t, tc.image.WithVersion(""), c.MongoImage().WithVersion(""), "the container runs the image the constant names")
+			assert.Equal(t, tc.image.Version, c.MongoImage().Version, "at the version the test named")
 
 			assert.Equal(t, "1", evalIn(t, ctx, docker, c, "db.runCommand({ping:1}).ok"),
 				"the server answers the first command it is sent, with no retry")
@@ -318,9 +337,9 @@ func TestIntegrationWellKnownImagesStart(t *testing.T) {
 func TestIntegrationAtlasLocalAlreadyRunsAReplicaSet(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	requireImage(t, ctx, docker, mongod.ImageAtlasLocal)
+	requireImage(t, ctx, docker, atlasLocalImage)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithLabel(key, value))
 	require.NoError(t, err, "mongod integration: Atlas Local must start with no flags at all")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 
@@ -343,9 +362,9 @@ func TestIntegrationAtlasLocalAlreadyRunsAReplicaSet(t *testing.T) {
 func TestIntegrationAtlasLocalKeepsAnsweringOnceStartReturns(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	requireImage(t, ctx, docker, mongod.ImageAtlasLocal)
+	requireImage(t, ctx, docker, atlasLocalImage)
 
-	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithLabel(key, value))
+	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithLabel(key, value))
 	require.NoError(t, err, "Atlas Local starts")
 	t.Cleanup(func() { _ = c.Stop(context.Background()) })
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(c.Host(), strconv.Itoa(c.Port())), 2*time.Second)
@@ -370,10 +389,10 @@ func TestIntegrationAtlasLocalKeepsAnsweringOnceStartReturns(t *testing.T) {
 func TestIntegrationAtlasLocalWouldDieIfGivenMongodFlags(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
-	pulled := requireImage(t, ctx, docker, mongod.ImageAtlasLocal.WithVersion("8.0"))
+	pulled := requireImage(t, ctx, docker, atlasLocalImage)
 
 	// Start refuses this before the daemon is asked for anything.
-	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(mongod.ImageAtlasLocal).WithMongodArgs("--quiet"))
+	_, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithMongoImage(atlasLocalImage).WithMongodArgs("--quiet"))
 	require.ErrorIs(t, err, mongod.ErrUnsupportedForImage, "the combination is refused rather than attempted")
 
 	// What it is protecting against: the same request made directly, from
@@ -397,8 +416,9 @@ func TestIntegrationAtlasLocalWouldDieIfGivenMongodFlags(t *testing.T) {
 	assert.Contains(t, []int{126, 127}, info.State.ExitCode, "the exit code of a program that could not be run")
 }
 
-// evalIn runs one mongosh expression inside the container, as its root user
-// when it has one, and returns what it printed.
+// evalIn runs one expression in the container's shell, as its root user when
+// it has one, and returns what it printed. An image before MongoDB 6.0 may
+// have only the legacy shell, which runIn falls back to.
 //
 // It asks once. Start returns a mongod that already answers commands, so a
 // retry here would pass a Start that returned too early.
@@ -423,18 +443,26 @@ func evalAnonymously(t testing.TB, ctx context.Context, docker dockerclient.Clie
 	return runIn(t, ctx, docker, c, "mongosh", "--quiet", "--norc", "--eval", script)
 }
 
-// runIn runs one command inside the container and returns its output.
+// runIn runs one command inside the container and returns its output. A
+// mongosh command runs again as mongo, which takes the same flags, when the
+// image has no mongosh: MongoDB 4.4's images have only the legacy shell. This
+// is the fallback runShell in exec.go makes, on the same exit codes.
 func runIn(t testing.TB, ctx context.Context, docker dockerclient.Client, c *mongod.Container, cmd ...string) string {
 	t.Helper()
 	result, err := docker.Exec(ctx, c.ID(), cmd...)
 	require.NoError(t, err, "running a command inside the container must succeed")
+	if cmd[0] == "mongosh" && (result.ExitCode == 126 || result.ExitCode == 127) {
+		return runIn(t, ctx, docker, c, append([]string{"mongo"}, cmd[1:]...)...)
+	}
 	require.Zero(t, result.ExitCode, "the shell must run the expression: %s", strings.TrimSpace(result.Stdout+" "+result.Stderr))
 	return strings.TrimSpace(result.Stdout)
 }
 
 // anonymousListDatabases asks mongod, without credentials, for something only
 // an authenticated user may have, and returns the name of the error or "open".
-const anonymousListDatabases = `try { db.getSiblingDB("admin").runCommand({listDatabases: 1}); "open" } catch (e) { e.codeName }`
+// mongosh throws when refused, but the legacy shell returns the refusal as a
+// reply with ok: 0, so the script reads both.
+const anonymousListDatabases = `try { var r = db.getSiblingDB("admin").runCommand({listDatabases: 1}); r.ok ? "open" : r.codeName } catch (e) { e.codeName }`
 
 // The credentials have to do two things for real: let their holder in, and
 // keep everyone else out. And Start has to return only once the mongod that
@@ -445,9 +473,9 @@ func TestIntegrationWithAuthIsEnforced(t *testing.T) {
 		name  string
 		image mongod.MongoImage
 	}{
-		{name: "docker official", image: mongod.ImageDockerHub},
-		{name: "mongodb community server", image: mongod.ImageCommunity},
-		{name: "atlas local", image: mongod.ImageAtlasLocal},
+		{name: "docker official", image: officialImage},
+		{name: "mongodb community server", image: communityImage},
+		{name: "atlas local", image: atlasLocalImage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -479,9 +507,10 @@ func TestIntegrationAReplicaSetWithAuthAcceptsWritesWhenStartReturns(t *testing.
 		name  string
 		image mongod.MongoImage
 	}{
-		{name: "docker official", image: mongod.ImageDockerHub},
-		{name: "mongodb community server", image: mongod.ImageCommunity},
-		{name: "mongodb enterprise server", image: mongod.ImageEnterprise},
+		{name: "docker official", image: officialImage},
+		{name: "mongodb community server", image: communityImage},
+		{name: "mongodb enterprise server", image: enterpriseImage},
+		{name: "mongodb community server slim", image: communitySlim},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -12,12 +12,42 @@ permissions:
   contents: read
 
 jobs:
+  # The root tag is already public, so this cannot undo it, but it stops the
+  # other modules' tags. It is a job of its own, so that the job that can
+  # write never also reads the workflow runs.
+  check-go-workflow:
+    name: Check the Go workflow passed
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To read the Go workflow's run for the release's commit.
+      actions: read
+    steps:
+    # main, as in tag-modules below, so the script that runs is the reviewed one.
+    - name: Check out main
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: main
+        persist-credentials: false
+
+    # The commit comes in through the environment, not into the script's text.
+    - name: Check that the Go workflow passed on the release's commit
+      env:
+        COMMIT: ${{ github.sha }}
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/check-go-workflow.sh "$COMMIT"
+
   tag-modules:
     name: Tag the other modules
+    needs: check-go-workflow
     # A pre-release is skipped: a module version, once the Go module proxy has
     # fetched it, is permanent, and "go get ...@latest" ignores GitHub's flag.
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
+    # The proxy step alone can take about 9 minutes.
+    timeout-minutes: 15
     # Pushing tags needs write access to the repository's contents.
     permissions:
       contents: write
