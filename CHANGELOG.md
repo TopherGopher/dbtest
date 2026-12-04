@@ -5,6 +5,16 @@ what to do if it affects you.
 
 ## Unreleased
 
+### `exporter.WriteCSV` refuses a field name that contains a comma
+
+- **`WriteCSV` returns an error that matches `exporter.ErrCommaInFieldName`
+  and `ErrExport`,** where it used to write two columns for the one field.
+  If you passed `"a,b"` meaning two fields, pass two elements, `"a"` and
+  `"b"`. A field whose name contains a comma cannot be written as CSV;
+  `WriteJSON` exports it.
+- **Without `Sort`, the order of an export is not specified.** Call `Sort`
+  when order matters.
+
 ### A container for a test in one call
 
 - **`mongod.Run(tb)` and `postgres.Run(tb)` start a container for a test,**

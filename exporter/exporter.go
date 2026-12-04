@@ -39,6 +39,10 @@ import (
 // error names the collection and wraps mongoexport's own error.
 var ErrExport = errors.New("the export failed")
 
+// ErrCommaInFieldName is what WriteCSV's error matches when a field name
+// contains a comma. mongoexport would read it as two fields.
+var ErrCommaInFieldName = errors.New("a CSV field name contains a comma")
+
 // Exporter is an export of one collection. Each method returns a new
 // Exporter and leaves the original unchanged, so one Exporter can be the
 // base of several exports.
@@ -62,7 +66,8 @@ func (e Exporter) Query(filter string) Exporter {
 }
 
 // Sort sets the order of the export. order is a JSON sort document such as
-// `{"age": -1}`.
+// `{"age": -1}`. Without Sort the order is not specified and can change, so
+// call Sort when order matters, such as when comparing with a saved file.
 func (e Exporter) Sort(order string) Exporter {
 	e.sort = order
 	return e
@@ -108,10 +113,24 @@ func (e Exporter) WriteJSON(ctx context.Context, w io.Writer, opts JSONOptions) 
 // WriteCSV writes the documents to w as CSV: a header naming the fields,
 // then a row for each document. It returns how many documents it wrote.
 // fields must not be empty; name a nested field with dots, as in
-// "address.city". If it fails partway, w holds what was written so far. See
+// "address.city". A field name must not contain a comma. If it fails partway, w holds what was written so far. See
 // the package documentation for what ctx can and cannot stop.
 func (e Exporter) WriteCSV(ctx context.Context, w io.Writer, fields []string) (documents int64, err error) {
+	if field, ok := fieldWithComma(fields); ok {
+		return 0, e.failed(fmt.Errorf("%w: %q", ErrCommaInFieldName, field))
+	}
 	return e.export(ctx, w, []string{"--type=csv", "--fields=" + strings.Join(fields, ",")})
+}
+
+// fieldWithComma returns the first field name that contains a comma, which
+// mongoexport would split into two fields.
+func fieldWithComma(fields []string) (string, bool) {
+	for _, field := range fields {
+		if strings.Contains(field, ",") {
+			return field, true
+		}
+	}
+	return "", false
 }
 
 // errEmptyName is why an export with an empty connection string, database
@@ -255,9 +274,14 @@ type exportError struct {
 }
 
 func (e *exportError) Error() string {
-	advice := "Check that the server is reachable at the connection string, and the database, collection, query and sort given"
-	if endedContext(e.err) {
+	var advice string
+	switch {
+	case endedContext(e.err):
 		advice = "The context ended before the export finished"
+	case errors.Is(e.err, ErrCommaInFieldName):
+		advice = "Pass each field as its own element of fields. A field whose name contains a comma cannot be written as CSV, but WriteJSON exports it"
+	default:
+		advice = "Check that the server is reachable at the connection string, and the database, collection, query and sort given"
 	}
 	return fmt.Sprintf("exporter: cannot export %s.%s: %v. %s", e.database, e.collection, e.err, advice)
 }
