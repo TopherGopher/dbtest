@@ -31,14 +31,15 @@ inst := mongotest.RunWithOptions(t, mongotest.DefaultOptions().WithReplicaSet("r
 ## Outside a test
 
 `Start` and `StartWithOptions` start and connect in the same way without a
-test. You call `Stop` when you are done. In `TestMain`, one server started this way can serve
-every test in the package:
+test. You call `Stop` when you are done. In `TestMain`, `Main` starts one
+server that can serve every test in the package, and stops it after the last:
 
 ```go
 --8<-- "mongotest/internal/sharedserver/sharedserver_test.go:test-main"
 ```
 
-Let `TestMain` return. Calling `os.Exit` would skip the deferred `Stop`.
+Use `Main` rather than `Start` with a deferred `Stop`: `os.Exit` would skip the
+`Stop`. `MainWithOptions` takes options.
 [A container per package](parallel-tests.md#a-container-per-package) says
 more, and shows the tests that go with it.
 

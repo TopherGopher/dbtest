@@ -81,14 +81,16 @@ the container all the same.
 ## Outside a test
 
 `Start` and `StartWithOptions` start and connect in the same way without a
-test. You call `Stop` when you are done. In `TestMain`, one server started
-this way can serve every test in the package:
+test. You call `Stop` when you are done. In `TestMain`, `Main` and
+`MainWithOptions` start one server that can serve every test in the package,
+and stop it after the last:
 
 ```go
 --8<-- "pgtest/internal/sharedserver/sharedserver_test.go:test-main"
 ```
 
-Let `TestMain` return. Calling `os.Exit` would skip the deferred `Stop`.
+Use `Main` rather than `Start` with a deferred `Stop`: `os.Exit` would skip the
+`Stop`. `MainWithOptions` takes options.
 
 Tests that share a server should each take a database of their own with
 `DatabaseFor`:

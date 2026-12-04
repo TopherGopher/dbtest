@@ -100,11 +100,32 @@ Keep only data you would leave on that machine.
 
 ## What cannot be cleaned up
 
-If the Go process is killed with `SIGKILL`, or the machine loses power, none
-of the above runs. The containers stay until the command under
-[the label](#3-the-label) removes them. A container started with `WithTLS`
-also leaves its certificate authority file, named in `URI()` by `tlsCAFile`,
-in the temporary directory.
+None of the above runs when the Go process is killed with `SIGKILL`, when the
+machine loses power, or when the test binary ends in one of these ways:
+
+1. **`os.Exit` in `TestMain` after a deferred `Stop`.** `os.Exit` does not run
+   deferred calls. Start the shared server with `Main`, which stops it before
+   it returns the exit code:
+
+    ```go
+    --8<-- "mongotest/internal/sharedserver/sharedserver_test.go:test-main"
+    ```
+
+2. **`log.Fatal`, or any other `os.Exit`,** in a test or in code it calls.
+3. **A test that panics,** when `TestMain` started the server. The test's own
+   cleanups run, but `TestMain` never continues past `m.Run`.
+4. **`go test -timeout` ending the run.** Its panic happens in a goroutine of
+   its own, so no cleanup runs at all.
+
+For the last three, and for `SIGKILL` and power loss, the containers stay
+until this command removes them:
+
+```sh
+docker rm -fv $(docker ps -aq --filter label=mongotest=regression)
+```
+
+A container started with `WithTLS` also leaves its certificate authority
+file, named in `URI()` by `tlsCAFile`, in the temporary directory.
 
 ## Checking for leaks in a suite
 

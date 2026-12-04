@@ -5,6 +5,19 @@ what to do if it affects you.
 
 ## Unreleased
 
+### A `TestMain` helper that cannot skip the cleanup
+
+- **`mongotest`, `mongotestv2` and `pgtest` have `Main(m, use)` and
+  `MainWithOptions(m, opts, use)`.** They start the server, pass it to `use`,
+  run the tests, stop the server, and return the exit code, so
+  `os.Exit(mongotest.Main(...))` cannot skip the `Stop` the way `os.Exit`
+  after a deferred `Stop` does. If the server cannot start, they print the
+  error and return 1. If it cannot be stopped, they print the error and the
+  container's name.
+- **"What cannot be cleaned up" now lists the exits that leave containers
+  running:** `os.Exit` after a deferred `Stop`, `log.Fatal`, a panic, and
+  `go test -timeout`, with the command that removes what they leave.
+
 ### The URI of a TLS container connects on its own
 
 - **`URI()` of a container started with `WithTLS` now ends

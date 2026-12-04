@@ -3,8 +3,7 @@
 package sharedserver
 
 import (
-	"context"
-	"log"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -16,17 +15,9 @@ import (
 var server *pgtest.Instance
 
 func TestMain(m *testing.M) {
-	ctx := context.Background()
-	var err error
-	if server, err = pgtest.Start(ctx); err != nil {
-		log.Fatal(err)
-	}
-	defer func() {
-		if err := server.Stop(ctx); err != nil {
-			log.Print(err)
-		}
-	}()
-	m.Run()
+	os.Exit(pgtest.Main(m, func(inst *pgtest.Instance) {
+		server = inst
+	}))
 }
 
 // --8<-- [end:test-main]
