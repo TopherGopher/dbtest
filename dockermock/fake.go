@@ -2,6 +2,7 @@ package dockermock
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -444,16 +445,16 @@ func (f *Fake) CopyToContainer(ctx context.Context, id, destDir string, files []
 	if err != nil {
 		return err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	c, err := f.container(ctx, id, "PUT", "/containers/"+id+"/archive")
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	for _, file := range files {
-		c.state.Files[strings.TrimSuffix(destDir, "/")+"/"+file.Name] = slices.Clone(file.Content)
+	// Reading each file, which may come from a Reader, happens before the
+	// lock for the same reason CopyArchiveToContainer reads before it.
+	var archive bytes.Buffer
+	if err := dockerclient.WriteTar(&archive, files); err != nil {
+		return err
 	}
-	return nil
+	return f.CopyArchiveToContainer(ctx, id, destDir, &archive)
 }
 
 func (f *Fake) CopyArchiveToContainer(ctx context.Context, id, destDir string, archive io.Reader) error {

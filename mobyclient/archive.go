@@ -15,6 +15,7 @@ import (
 // rather than built in memory first. It works on a container that has been
 // created but not yet started, which is how material such as TLS
 // certificates is put in place before the process runs.
+// A file may stream from a Reader, which is read once: the copy is not retried.
 func (c *Client) CopyToContainer(ctx context.Context, id, destDir string, files []dockerclient.File) error {
 	if err := dockerclient.ValidateFiles(files); err != nil {
 		return err

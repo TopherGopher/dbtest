@@ -15,6 +15,7 @@ import (
 // already exist in the container; intermediate directories named in the
 // file paths are created. It works on a container that has been created but
 // not yet started, which is how TLS material is injected before mongod runs.
+// A file may stream from a Reader, which is read once: the copy is not retried.
 func (c *Client) CopyToContainer(ctx context.Context, id, destDir string, files []File) error {
 	if err := validateFiles(files); err != nil {
 		return err

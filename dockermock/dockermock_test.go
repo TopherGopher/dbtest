@@ -430,3 +430,13 @@ func TestFakeArchiveReaderMayCallTheFake(t *testing.T) {
 		t.Fatal("CopyArchiveToContainer did not return: it holds the Fake's lock while it reads the archive")
 	}
 }
+
+func TestFakeStoresAReaderBackedFile(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	files := []dockerclient.File{{Name: "dir/a", Reader: bytes.NewBufferString("streamed")}}
+	require.NoError(t, f.CopyToContainer(ctx, id, "/tmp", files), "copy a reader-backed file")
+	assert.Equal(t, "streamed", string(f.Containers()[0].Files["/tmp/dir/a"]), "the reader's bytes must be stored")
+}

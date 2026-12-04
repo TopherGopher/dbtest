@@ -260,11 +260,23 @@ func benchConfig() dockerclient.ContainerConfig {
 	}
 }
 
+// repeatReader yields its byte for ever.
+type repeatReader byte
+
+func (r repeatReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = byte(r)
+	}
+	return len(p), nil
+}
+
 // benchArchive builds a tar archive of the given payload size.
 func benchArchive(b testing.TB, size int) []byte {
 	b.Helper()
 	var buf bytes.Buffer
-	files := []dockerclient.File{{Name: "payload", Content: bytes.Repeat([]byte("x"), size)}}
+	// The payload streams from a reader, so no slice of its size is held.
+	payload := io.LimitReader(repeatReader('x'), int64(size))
+	files := []dockerclient.File{{Name: "payload", Reader: payload, Size: int64(size)}}
 	if err := dockerclient.WriteTar(&buf, files); err != nil {
 		b.Fatalf("building the benchmark archive: %v", err)
 	}

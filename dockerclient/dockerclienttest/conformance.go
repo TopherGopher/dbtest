@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/tophergopher/dbtest/dockerclient"
@@ -109,6 +112,9 @@ func Conformance(t *testing.T, newClient Factory) {
 	t.Run("reports a failed pull as ErrPull", func(t *testing.T) {
 		conformancePullFailure(t, newClient(t))
 	})
+	t.Run("copies files from a reader", func(t *testing.T) {
+		conformanceCopyReaders(t, newClient(t))
+	})
 	t.Run("refuses a name that is in use", func(t *testing.T) {
 		conformanceNameInUse(t, newClient(t))
 	})
@@ -118,6 +124,37 @@ func Conformance(t *testing.T, newClient Factory) {
 	t.Run("returns the error of a cancelled context", func(t *testing.T) {
 		conformanceCancelled(t, newClient(t))
 	})
+}
+
+// conformanceCopyReaders checks that a file can be streamed from a
+// *bytes.Buffer and from an *os.File without giving its size, and that a
+// reader whose size cannot be found is refused before anything is sent.
+func conformanceCopyReaders(t testing.TB, c dockerclient.Client) {
+	ctx := context.Background()
+	id := createRunning(t, c)
+	disk, err := os.CreateTemp("", "dbtest-conformance")
+	if err != nil {
+		t.Fatalf("creating a temporary file: %v", err)
+	}
+	defer os.Remove(disk.Name())
+	defer disk.Close()
+	if _, err := disk.WriteString("from a file"); err != nil {
+		t.Fatalf("filling the temporary file: %v", err)
+	}
+	if _, err := disk.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("rewinding the temporary file: %v", err)
+	}
+	files := []dockerclient.File{
+		{Name: "streamed/buffer", Reader: bytes.NewBufferString("from a buffer")},
+		{Name: "streamed/file", Reader: disk},
+	}
+	if err := c.CopyToContainer(ctx, id, "/tmp", files); err != nil {
+		t.Errorf("copying a *bytes.Buffer and an *os.File with no Size must succeed, got %v", err)
+	}
+	unsized := []dockerclient.File{{Name: "streamed/unsized", Reader: io.MultiReader(strings.NewReader("x"))}}
+	if err := c.CopyToContainer(ctx, id, "/tmp", unsized); !errors.Is(err, dockerclient.ErrInvalidArgument) {
+		t.Errorf("a reader whose size cannot be found must be ErrInvalidArgument, got %v", err)
+	}
 }
 
 // conformancePullFailure checks that a pull the daemon reports as failed is
