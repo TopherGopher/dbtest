@@ -260,7 +260,7 @@ func benchConfig() dockerclient.ContainerConfig {
 	}
 }
 
-// repeatReader yields its byte for ever.
+// repeatReader yields its byte forever.
 type repeatReader byte
 
 func (r repeatReader) Read(p []byte) (int, error) {

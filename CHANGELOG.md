@@ -8,15 +8,21 @@ what to do if it affects you.
 ### Files are copied as a stream
 
 - **A `dockerclient.File` can take a `Reader`, so `CopyToContainer` streams a
-  file's contents instead of holding them,** including from an `*os.File` or
-  a `*bytes.Buffer`. The size comes from a non-zero `Size`, else the
-  reader's `Len()`, else the rest of a regular file. Any other reader needs
-  `Size`, and a reader whose size cannot be found is refused with an error
-  matching `ErrInvalidArgument`, as are `Content` and `Reader` both set, a
-  negative `Size`, and a `Size` with no `Reader`. A reader that yields more or
-  fewer bytes than its size is a `StreamError` naming the file. A reader is
-  read once, so a copy that has started cannot be retried. `Content` works as
-  before.
+  file's contents instead of loading them into memory.** Pass an `*os.File` or
+  a `*bytes.Buffer`. Existing callers that set `Content` need no change.
+- **The size comes from a non-zero `Size`, else the reader's `Len()`, else the
+  rest of a regular file.** Any other reader needs `Size`.
+- **A bad file is refused before anything is sent,** with an error that matches
+  `ErrInvalidArgument`: `Content` and `Reader` both set, a negative `Size`, a
+  `Size` with no `Reader`, or a reader whose size cannot be found.
+- **A reader that yields more or fewer bytes than its size, or fails, gives a
+  `*StreamError` that matches `ErrStream`,** from `CopyToContainer` in both
+  clients.
+- **A reader is read once, so a copy that has started cannot be retried.** A
+  `Read` that blocks forever blocks the copy, because the context cannot
+  interrupt it.
+- **`dockerclient.StreamFiles` runs an upload from a list of files** and does
+  not return until it has stopped reading every `Reader`. Both clients use it.
 
 ### pgtest.Attach gives up on a silent server
 

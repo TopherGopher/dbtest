@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -431,12 +432,31 @@ func TestFakeArchiveReaderMayCallTheFake(t *testing.T) {
 	}
 }
 
-func TestFakeStoresAReaderBackedFile(t *testing.T) {
+func TestFakeStoresReaderBackedFilesAndOnlyFiles(t *testing.T) {
 	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
 	ctx := context.Background()
 	id, _, err := f.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
 	require.NoError(t, err, "create")
-	files := []dockerclient.File{{Name: "dir/a", Reader: bytes.NewBufferString("streamed")}}
-	require.NoError(t, f.CopyToContainer(ctx, id, "/tmp", files), "copy a reader-backed file")
-	assert.Equal(t, "streamed", string(f.Containers()[0].Files["/tmp/dir/a"]), "the reader's bytes must be stored")
+	disk, err := os.CreateTemp(t.TempDir(), "f")
+	require.NoError(t, err, "temp file")
+	defer disk.Close()
+	_, err = disk.WriteString("skipped|kept")
+	require.NoError(t, err, "fill")
+	_, err = disk.Seek(8, io.SeekStart)
+	require.NoError(t, err, "partly read")
+	files := []dockerclient.File{
+		{Name: "dir/buffer", Reader: bytes.NewBufferString("streamed")},
+		{Name: "dir/file", Reader: disk},
+	}
+	require.NoError(t, f.CopyToContainer(ctx, id, "/tmp", files), "copy reader-backed files")
+	want := map[string][]byte{"/tmp/dir/buffer": []byte("streamed"), "/tmp/dir/file": []byte("kept")}
+	assert.Equal(t, want, f.Containers()[0].Files, "Files must hold exactly the file contents, from the reader's current position, and no directory entries")
+}
+
+func TestFakeLeavesTheReaderUnreadForAMissingContainer(t *testing.T) {
+	f := dockermock.NewFake()
+	buf := bytes.NewBufferString("untouched")
+	err := f.CopyToContainer(context.Background(), "missing", "/tmp", []dockerclient.File{{Name: "a", Reader: buf}})
+	assert.ErrorIs(t, err, dockerclient.ErrNotFound, "a copy to a missing container is not found")
+	assert.Equal(t, 9, buf.Len(), "the reader must not be consumed")
 }

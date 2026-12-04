@@ -64,7 +64,8 @@ func WriteTar(w io.Writer, files []File) error {
 }
 
 // writeContent writes one file's bytes, streaming them from its Reader when
-// it has one. The tar header already promised size bytes.
+// it has one. The tar header already promised size bytes, so a reader that
+// yields fewer or more is a StreamError.
 func writeContent(tw *tar.Writer, f File, size int64) error {
 	if f.Reader == nil {
 		if _, err := tw.Write(f.Content); err != nil {
@@ -72,12 +73,17 @@ func writeContent(tw *tar.Writer, f File, size int64) error {
 		}
 		return nil
 	}
-	n, err := io.Copy(tw, io.LimitReader(f.Reader, size+1))
+	n, err := io.Copy(tw, io.LimitReader(f.Reader, size))
 	switch {
 	case err != nil:
-		return &StreamError{Problem: "writing tar content for " + f.Name, Err: err}
+		return &StreamError{Problem: "reading or writing the content of " + f.Name, Err: err}
 	case n != size:
-		return &StreamError{Problem: fmt.Sprintf("the reader of %s yielded %d bytes, but its size is %d", f.Name, n, size)}
+		return &StreamError{Problem: fmt.Sprintf("the reader of %s yielded %d bytes, fewer than its size of %d", f.Name, n, size)}
+	}
+	// One more byte shows that the reader holds more than its size.
+	var probe [1]byte
+	if got, _ := io.ReadFull(f.Reader, probe[:]); got > 0 {
+		return &StreamError{Problem: fmt.Sprintf("the reader of %s yields more than its size of %d bytes", f.Name, size)}
 	}
 	return nil
 }
@@ -85,22 +91,20 @@ func writeContent(tw *tar.Writer, f File, size int64) error {
 // fileSize returns how many bytes a file's tar entry holds. See File.Reader
 // for the rules.
 func fileSize(f File) (int64, error) {
-	switch r := f.Reader.(type) {
-	case nil:
+	if f.Reader == nil {
 		return int64(len(f.Content)), nil
-	default:
-		if f.Size != 0 {
-			return f.Size, nil
-		}
-		if l, ok := r.(interface{ Len() int }); ok {
-			return int64(l.Len()), nil
-		}
-		return regularFileRest(r)
 	}
+	if f.Size != 0 {
+		return f.Size, nil
+	}
+	if l, ok := f.Reader.(interface{ Len() int }); ok {
+		return int64(l.Len()), nil
+	}
+	return regularFileRest(f.Reader)
 }
 
 // regularFileRest returns what is left of a regular file, or an error for a
-// reader that is not one.
+// reader that is not one. A file that cannot Seek is taken to be at offset 0.
 func regularFileRest(r io.Reader) (int64, error) {
 	st, ok := r.(interface{ Stat() (fs.FileInfo, error) })
 	if !ok {
@@ -121,3 +125,29 @@ func regularFileRest(r io.Reader) (int64, error) {
 
 // errNoSize is why a reader's size could not be found.
 var errNoSize = errors.New("the reader does not report its size")
+
+// StreamFiles streams the tar archive of files to send, which uploads it. It
+// returns what send returns, except that a failure to build the archive, such
+// as a Reader that fails or yields the wrong number of bytes, is returned as
+// that StreamError. It does not return until it has stopped reading every
+// Reader, so the caller may reuse them afterwards. Callers validate files
+// with ValidateFiles first.
+func StreamFiles(files []File, send func(archive io.Reader) error) error {
+	pr, pw := io.Pipe()
+	var tarErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tarErr = WriteTar(pw, files)
+		pw.CloseWithError(tarErr)
+	}()
+	err := send(pr)
+	// Release the writer if send stopped before the whole archive was read:
+	// its next write fails, so the wait is for one read of a Reader at most.
+	_ = pr.Close()
+	<-done
+	if tarErr != nil && !errors.Is(tarErr, io.ErrClosedPipe) {
+		return tarErr
+	}
+	return err
+}

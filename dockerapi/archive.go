@@ -15,23 +15,16 @@ import (
 // already exist in the container; intermediate directories named in the
 // file paths are created. It works on a container that has been created but
 // not yet started, which is how TLS material is injected before mongod runs.
-// A file may stream from a Reader, which is read once: the copy is not retried.
+// A file may stream from a Reader, which is read once, so a failed copy
+// cannot be retried. A Read that blocks for ever blocks the copy, because ctx
+// cannot interrupt it.
 func (c *Client) CopyToContainer(ctx context.Context, id, destDir string, files []File) error {
 	if err := validateFiles(files); err != nil {
 		return err
 	}
-	pr, pw := io.Pipe()
-	go func() {
-		// Any write error (including the daemon closing the request early)
-		// ends the archive; a tar error is handed to the reader side so the
-		// request fails with it.
-		pw.CloseWithError(dockerclient.WriteTar(pw, files))
-	}()
-	err := c.CopyArchiveToContainer(ctx, id, destDir, pr)
-	// Make sure the writer goroutine is released if the request failed
-	// before consuming the whole archive.
-	_ = pr.Close()
-	return err
+	return dockerclient.StreamFiles(files, func(archive io.Reader) error {
+		return c.CopyArchiveToContainer(ctx, id, destDir, archive)
+	})
 }
 
 // CopyArchiveToContainer uploads a tar archive read from archive and

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
@@ -136,4 +137,26 @@ func TestFileModeValidation(t *testing.T) {
 	require.ErrorAs(t, err, &invalid, "the error says what was refused")
 	assert.NotEmpty(t, invalid.Fix, "the mode error must show an example of a valid value")
 	assert.NoError(t, validateFiles([]File{{Name: "x", Mode: 0o600}}), "plain permission bits are accepted")
+}
+
+// failsAfterSome yields a few bytes and then an error.
+type failsAfterSome struct{ sent bool }
+
+func (f *failsAfterSome) Read(p []byte) (int, error) {
+	if f.sent {
+		return 0, errors.New("the disk went away")
+	}
+	f.sent = true
+	return copy(p, "some"), nil
+}
+
+func TestCopyToContainerReportsAReaderThatFails(t *testing.T) {
+	fd, c := newImageClient(t)
+	fd.Handle("PUT", "/containers/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(200)
+	})
+	files := []dockerclient.File{{Name: "a", Reader: &failsAfterSome{}, Size: 100}}
+	err := c.CopyToContainer(context.Background(), "abc", "/etc", files)
+	assert.ErrorIs(t, err, dockerclient.ErrStream, "a reader that fails partway must be a stream error, not a request failure")
 }

@@ -445,7 +445,11 @@ func (f *Fake) CopyToContainer(ctx context.Context, id, destDir string, files []
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	// A missing container is found before any Reader is read.
+	f.mu.Lock()
+	_, err = f.container(ctx, id, "PUT", "/containers/"+id+"/archive")
+	f.mu.Unlock()
+	if err != nil {
 		return err
 	}
 	// Reading each file, which may come from a Reader, happens before the
@@ -495,6 +499,9 @@ func readArchive(archive io.Reader) (map[string][]byte, error) {
 		}
 		if err != nil {
 			return nil, &dockerclient.StreamError{Problem: "reading the tar archive", Err: err}
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue // Files holds files only, not the directories an archive carries
 		}
 		body, err := io.ReadAll(tr)
 		if err != nil {

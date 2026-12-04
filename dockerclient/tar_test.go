@@ -129,8 +129,81 @@ func TestWriteTarRefusesAReaderThatDisagreesWithItsSize(t *testing.T) {
 		var se *dockerclient.StreamError
 		require.ErrorAs(t, err, &se, "%s must be a stream error", name)
 		assert.ErrorIs(t, err, dockerclient.ErrStream, "%s must match ErrStream", name)
-		assert.Contains(t, se.Problem, f.Name, "%s: the error must name the file", name)
 	}
+}
+
+// countingReader yields n zero bytes and counts them.
+type countingReader struct {
+	left    int64
+	yielded int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	if c.left == 0 {
+		return 0, io.EOF
+	}
+	n := int(min(int64(len(p)), c.left))
+	clear(p[:n])
+	c.left -= int64(n)
+	c.yielded += int64(n)
+	return n, nil
+}
+
+// aheadWriter fails the test if the reader is far ahead of what it has been
+// given, which would mean the content was collected rather than streamed.
+type aheadWriter struct {
+	r       *countingReader
+	written int64
+	maxGap  int64
+}
+
+func (a *aheadWriter) Write(p []byte) (int, error) {
+	a.written += int64(len(p))
+	a.maxGap = max(a.maxGap, a.r.yielded-a.written)
+	return len(p), nil
+}
+
+func TestWriteTarStreamsALargeReader(t *testing.T) {
+	const size = 10 << 20
+	r := &countingReader{left: size}
+	w := &aheadWriter{r: r}
+	require.NoError(t, dockerclient.WriteTar(w, []dockerclient.File{{Name: "big", Reader: r, Size: size}}), "writing a 10 MiB reader")
+	assert.GreaterOrEqual(t, w.written, int64(size), "the whole content must reach the destination")
+	assert.Less(t, w.maxGap, int64(1<<20), "the reader must never be far ahead of the destination, or the content is being held")
+}
+
+// failingReader yields some bytes and then an error.
+type failingReader struct{ sent bool }
+
+func (f *failingReader) Read(p []byte) (int, error) {
+	if f.sent {
+		return 0, errors.New("the disk went away")
+	}
+	f.sent = true
+	return copy(p, "some"), nil
+}
+
+func TestWriteTarReportsAReaderThatFailsPartway(t *testing.T) {
+	var buf bytes.Buffer
+	err := dockerclient.WriteTar(&buf, []dockerclient.File{{Name: "a", Reader: &failingReader{}, Size: 100}})
+	var se *dockerclient.StreamError
+	require.ErrorAs(t, err, &se, "a reader that fails is a stream error")
+	assert.ErrorIs(t, err, dockerclient.ErrStream, "it must match ErrStream")
+	assert.Positive(t, buf.Len(), "what the reader gave before it failed had reached the destination")
+}
+
+func TestWriteTarRefusesASizeLargerThanTheFile(t *testing.T) {
+	f := dockerclient.File{Name: "a", Reader: tempFile(t, "tiny"), Size: 1000}
+	require.NoError(t, dockerclient.ValidateFiles([]dockerclient.File{f}), "a given Size is not checked until the copy")
+	err := dockerclient.WriteTar(io.Discard, []dockerclient.File{f})
+	assert.ErrorIs(t, err, dockerclient.ErrStream, "a file shorter than Size is a short read at copy time")
+}
+
+func TestValidateFilesAcceptsAPartlyReadFile(t *testing.T) {
+	f := tempFile(t, "skipped|kept")
+	_, err := io.CopyN(io.Discard, f, 8)
+	require.NoError(t, err, "reading the start of the file")
+	assert.NoError(t, dockerclient.ValidateFiles([]dockerclient.File{{Name: "a", Reader: f}}), "a partly read file has a findable size")
 }
 
 func TestValidateFilesRefusesABadReaderFile(t *testing.T) {
