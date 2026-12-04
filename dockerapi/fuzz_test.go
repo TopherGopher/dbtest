@@ -93,40 +93,6 @@ func FuzzCompareVersions(f *testing.F) {
 	})
 }
 
-func FuzzDemux(f *testing.F) {
-	// Well-formed frames, a truncated frame, an unknown stream type and a
-	// daemon error frame.
-	f.Add(append(fuzzFrame(1, "hello"), fuzzFrame(2, "warn")...))
-	f.Add(fuzzFrame(1, "hello")[:10])
-	f.Add(fuzzFrame(7, "??"))
-	f.Add(fuzzFrame(3, "container is not running"))
-	f.Add([]byte{})
-	f.Add([]byte{1, 0, 0, 0, 255, 255, 255, 255}) // a header claiming 4 GiB
-	f.Fuzz(func(t *testing.T, stream []byte) {
-		var out, errOut bytes.Buffer
-		err := demux(bytes.NewReader(stream), &out, &errOut)
-		if err != nil && !errors.Is(err, ErrStream) {
-			t.Fatalf("demux returned %v, which does not match ErrStream", err)
-		}
-		// A frame header must never make the decoder produce or buffer more
-		// than the bytes it was given.
-		if total := out.Len() + errOut.Len(); total > len(stream) {
-			t.Fatalf("demux wrote %d bytes from a %d byte stream", total, len(stream))
-		}
-	})
-}
-
-// fuzzFrame builds one multiplexed stream frame for the seed corpus.
-func fuzzFrame(stream byte, payload string) []byte {
-	hdr := make([]byte, 8)
-	hdr[0] = stream
-	hdr[4] = byte(len(payload) >> 24)
-	hdr[5] = byte(len(payload) >> 16)
-	hdr[6] = byte(len(payload) >> 8)
-	hdr[7] = byte(len(payload))
-	return append(hdr, payload...)
-}
-
 func FuzzDrainPullStream(f *testing.F) {
 	f.Add(`{"status":"Downloading"}` + "\n")
 	f.Add(`{"error":"manifest unknown"}` + "\n")

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/client"
 
 	"github.com/tophergopher/dbtest/dockerclient"
@@ -76,7 +75,7 @@ func (c *Client) ExecStartTo(ctx context.Context, execID string, stdout, stderr 
 	// ctx ends to unblock the read.
 	stop := context.AfterFunc(ctx, func() { attached.Close() })
 	defer stop()
-	return ctxErr(ctx, demux(stdout, stderr, attached.Reader))
+	return ctxErr(ctx, dockerclient.Demux(attached.Reader, stdout, stderr))
 }
 
 // ctxErr returns the context's error in place of err when the context has
@@ -87,21 +86,6 @@ func ctxErr(ctx context.Context, err error) error {
 		return ctx.Err()
 	}
 	return err
-}
-
-// demux splits the daemon's framed stream into stdout and stderr.
-func demux(stdout, stderr io.Writer, framed io.Reader) error {
-	if _, err := stdcopy.StdCopy(stdout, stderr, framed); err != nil {
-		// stdcopy reports a daemon-side error frame as a plain error with a
-		// fixed prefix; reword it to match the message dockerapi produces
-		// for the same condition, so a caller sees the same text whichever
-		// client is in use.
-		if msg, ok := strings.CutPrefix(err.Error(), "error from daemon in stream: "); ok {
-			return &dockerclient.StreamError{Problem: "the daemon reported an error in the exec stream: " + msg}
-		}
-		return &dockerclient.StreamError{Problem: "reading an exec stream frame", Err: err}
-	}
-	return nil
 }
 
 // ExecInspect reports whether an exec instance is still running and, once

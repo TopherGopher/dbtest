@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/tophergopher/dbtest/dockerclient"
 )
 
 // execCreateRequest is the body of POST /containers/{id}/exec.
@@ -141,7 +143,7 @@ func (c *Client) ExecStartTo(ctx context.Context, execID string, stdout, stderr 
 	// daemons before API 1.42 always sent application/vnd.docker.raw-stream
 	// even for multiplexed output. We never request a TTY, so the stream is
 	// always framed and is always demultiplexed.
-	if err := demux(stream, stdout, stderr); err != nil {
+	if err := dockerclient.Demux(stream, stdout, stderr); err != nil {
 		return ctxErr(ctx, err)
 	}
 	return nil

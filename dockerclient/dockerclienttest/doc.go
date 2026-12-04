@@ -22,14 +22,15 @@
 //		dockerclienttest.Benchmarks(b, newClient)
 //	}
 //
-// The daemon behind the client must report the user, the health check and
-// the output the suite expects of its test image, which a dockermock.Fake
+// The daemon behind the client must report the user, the health check, the
+// output, the failed pull and the command results the suite expects, which a dockermock.Fake
 // does once told:
 //
 //	func conformanceFake() *dockermock.Fake {
 //		f := dockermock.NewFake()
 //		f.ImageUser, f.Health = dockerclienttest.TestImageUser, dockerclienttest.TestImageHealth
 //		f.Log, f.ErrLog = dockerclienttest.TestContainerLog, dockerclienttest.TestContainerErrLog
+//		f.PullFunc, f.ExecFunc = dockerclienttest.TestPullFunc, dockerclienttest.TestExecFunc
 //		return f
 //	}
 //

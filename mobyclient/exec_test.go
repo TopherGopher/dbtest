@@ -3,6 +3,7 @@ package mobyclient
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tophergopher/dbtest/dockerclient"
 	"github.com/tophergopher/dbtest/dockermock"
 )
 
@@ -63,4 +65,17 @@ func TestExecReturnsWhenDeadlinePasses(t *testing.T) {
 	_, err = c.Exec(ctx, "abc", "sleep", "60")
 	assert.True(t, errors.Is(err, context.DeadlineExceeded), "a passed deadline must end Exec with the context's error")
 	assert.Less(t, time.Since(start), 2*time.Second, "Exec must not wait for the command to end")
+}
+
+func TestExecStartToCutMidFrameIsAStreamError(t *testing.T) {
+	d, _ := newTestDaemon(t)
+	d.Handle("POST", "/exec/{id}/start", func(w http.ResponseWriter, _ *http.Request) {
+		// The header and two bytes of the payload, then the end of the stream.
+		dockermock.Hijack(w, dockermock.Frame(dockermock.StreamStdout, "hello")[:10])
+	})
+	c, err := New(WithHost(d.Host()))
+	require.NoError(t, err, "constructing the client")
+	err = c.ExecStartTo(context.Background(), "e", nil, nil)
+	require.ErrorIs(t, err, dockerclient.ErrStream, "a stream cut mid-frame is a stream error")
+	assert.ErrorIs(t, err, io.ErrUnexpectedEOF, "the underlying cause is an unexpected EOF")
 }

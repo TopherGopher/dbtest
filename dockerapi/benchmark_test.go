@@ -439,25 +439,6 @@ func BenchmarkExec(b *testing.B) {
 	}
 }
 
-func BenchmarkDemux(b *testing.B) {
-	// The multiplexed stream decoder on its own, with stdout and stderr
-	// interleaved in 32 KiB frames.
-	var stream bytes.Buffer
-	payload := strings.Repeat("x", 32<<10)
-	for range 16 {
-		stream.Write(benchFrame(streamStdout, payload))
-		stream.Write(benchFrame(streamStderr, "warning\n"))
-	}
-	body := stream.Bytes()
-	b.SetBytes(int64(len(body)))
-	b.ReportAllocs()
-	for b.Loop() {
-		if err := demux(bytes.NewReader(body), io.Discard, io.Discard); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 // --- errors ---------------------------------------------------------------
 
 func BenchmarkErrorMessages(b *testing.B) {
@@ -625,7 +606,7 @@ func execFakeServer(b *testing.B, output int) string {
 		}
 		defer conn.Close()
 		rw.WriteString("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\n\r\n")
-		rw.Write(benchFrame(streamStdout, payload))
+		rw.Write(benchFrame(1, payload))
 		rw.Flush()
 	})
 	return srv.host

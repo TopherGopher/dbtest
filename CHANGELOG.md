@@ -5,6 +5,28 @@ what to do if it affects you.
 
 ## Unreleased
 
+### Both Docker clients report four failures the same way
+
+- **A context that ends during a pull is the context's error in both clients,**
+  so `errors.Is(err, context.DeadlineExceeded)` is true. `dockerapi` used to
+  report a failed pull, and advise checking the image name. It also returns
+  the context's error when the context ends while it reads a JSON reply.
+- **A failed `mobyclient` pull holds the daemon's message once,** in
+  `PullError.Message`. Before, `Error()` printed it twice.
+- **`dockerclient.Demux(r, stdout, stderr)` reads the daemon's multiplexed
+  stream,** and both clients use it for `ExecStartTo` and `ContainerLogsTo`.
+  A stream cut off in the middle of a frame is now an `ErrStream` that wraps
+  `io.ErrUnexpectedEOF` with `mobyclient` too. Before, `mobyclient` returned
+  no error and dropped the partial frame.
+- **`dockerapi` reports a failed dial when starting an exec as
+  `dockerclient.ErrConnectionFailed`,** whatever the cause. Before, a cause
+  such as a TLS handshake against a plain HTTP port matched no sentinel.
+- **`dockerclienttest.Conformance` checks a failed pull, and the output and
+  exit code of a command.** A `dockermock.Fake` it runs against needs
+  `PullFunc` and `ExecFunc` set to `dockerclienttest.TestPullFunc` and
+  `dockerclienttest.TestExecFunc`. A factory that does not set them now
+  fails the suite.
+
 ### A `dockermock.Fake` hook may call the Fake
 
 - **`ExecFunc` and `Processes` now run without the Fake's lock,** so a hook

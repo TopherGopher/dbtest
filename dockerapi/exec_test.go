@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -306,12 +305,4 @@ func TestExecCombinesAndWaitsForExit(t *testing.T) {
 	var invalid *InvalidArgumentError
 	require.ErrorAs(t, err, &invalid, "the error says what was refused")
 	assert.NotEmpty(t, invalid.Fix, "the error shows how to call it")
-}
-
-func TestDemuxEmptyStream(t *testing.T) {
-	var out, errOut bytes.Buffer
-	require.NoError(t, demux(bytes.NewReader(nil), &out, &errOut), "an empty stream is a clean EOF")
-	assert.Empty(t, out.String(), "nothing on stdout")
-	assert.Empty(t, errOut.String(), "nothing on stderr")
-	assert.ErrorIs(t, errors.Unwrap(&StreamError{Err: io.EOF}), io.EOF, "StreamError unwraps its cause")
 }

@@ -1,4 +1,4 @@
-package dockerapi
+package dockerclient
 
 import (
 	"bytes"
@@ -22,13 +22,17 @@ const (
 // maxFrame bounds a single frame to guard against a corrupt header.
 const maxFrame = 64 << 20
 
-// demux reads the daemon's multiplexed stream (8-byte header: stream type,
-// three zero bytes, big-endian uint32 payload length; then the payload)
-// until EOF, copying stdout frames to out and stderr frames to errOut as they
-// arrive. A stream that ends in the middle of a frame yields a StreamError
-// wrapping io.ErrUnexpectedEOF; a system error frame yields a StreamError
-// carrying the daemon's message.
-func demux(r io.Reader, out, errOut io.Writer) error {
+// Demux reads the daemon's multiplexed stream, which an exec and a
+// container's log both use, until EOF. It copies stdout frames to stdout and
+// stderr frames to stderr as they arrive. Neither writer may be nil: pass
+// io.Discard to drop a stream.
+//
+// A stream that ends in the middle of a frame yields a StreamError wrapping
+// io.ErrUnexpectedEOF, and a system error frame yields a StreamError that
+// carries the daemon's message.
+func Demux(r io.Reader, stdout, stderr io.Writer) error {
+	// A frame is an 8-byte header (stream type, three zero bytes, big-endian
+	// uint32 payload length) and then the payload.
 	hdr := make([]byte, 8)
 	for {
 		if _, err := io.ReadFull(r, hdr); err != nil {
@@ -45,9 +49,9 @@ func demux(r io.Reader, out, errOut io.Writer) error {
 		var sysErr bytes.Buffer
 		switch hdr[0] {
 		case streamStdin, streamStdout:
-			dst = out
+			dst = stdout
 		case streamStderr:
-			dst = errOut
+			dst = stderr
 		case streamSystemErr:
 			dst = &sysErr
 		default:

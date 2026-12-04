@@ -1,6 +1,7 @@
 package dockerclient_test
 
 import (
+	"bytes"
 	"errors"
 	"net/url"
 	"path"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/dockermock"
 )
 
 // These validators stand between caller input and a URL path or a request
@@ -225,6 +227,29 @@ func FuzzCheckDestDir(f *testing.F) {
 		}
 		if again != clean {
 			t.Fatalf("CheckDestDir is not stable: %q -> %q -> %q", dest, clean, again)
+		}
+	})
+}
+
+func FuzzDemux(f *testing.F) {
+	// Well-formed frames, a truncated frame, an unknown stream type and a
+	// daemon error frame.
+	f.Add(append(dockermock.Frame(1, "hello"), dockermock.Frame(2, "warn")...))
+	f.Add(dockermock.Frame(1, "hello")[:10])
+	f.Add(dockermock.Frame(7, "??"))
+	f.Add(dockermock.Frame(3, "container is not running"))
+	f.Add([]byte{})
+	f.Add([]byte{1, 0, 0, 0, 255, 255, 255, 255}) // a header claiming 4 GiB
+	f.Fuzz(func(t *testing.T, stream []byte) {
+		var out, errOut bytes.Buffer
+		err := dockerclient.Demux(bytes.NewReader(stream), &out, &errOut)
+		if err != nil && !errors.Is(err, dockerclient.ErrStream) {
+			t.Fatalf("Demux returned %v, which does not match ErrStream", err)
+		}
+		// A frame header must never make the decoder produce or buffer more
+		// than the bytes it was given.
+		if total := out.Len() + errOut.Len(); total > len(stream) {
+			t.Fatalf("Demux wrote %d bytes from a %d byte stream", total, len(stream))
 		}
 	})
 }
