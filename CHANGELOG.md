@@ -8,8 +8,9 @@ what to do if it affects you.
 ### dbtest supports the two Go releases the Go team supports
 
 - **Every module's `go` line names the minimum, and no module has a
-  `toolchain` line.** Requiring dbtest, including `exporter`, raises your
-  module's `go` line to no more than that minimum. CI tests both supported
+  `toolchain` line.** dbtest's modules no longer make your `go` command
+  download a newer Go. Requiring dbtest, `exporter` included, raises your
+  module's `go` line to that minimum at most. CI tests both supported
   releases.
 
 ### pgtest.Attach gives up on a silent server

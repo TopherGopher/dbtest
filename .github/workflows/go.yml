@@ -48,12 +48,13 @@ jobs:
     - name: Check every module has the same go line and no toolchain line
       run: |
         want=$(awk '$1 == "go" { print $2 }' go.mod)
+        [ -n "$want" ] || { echo "The root go.mod has no go line."; exit 1; }
         failed=0
         for mod in $(git ls-files go.mod '*/go.mod'); do
           got=$(awk '$1 == "go" { print $2 }' "$mod")
           echo "$mod: go $got"
           if [ "$got" != "$want" ]; then failed=1; fi
-          if grep -q '^toolchain ' "$mod"; then echo "$mod has a toolchain line"; failed=1; fi
+          if awk '$1 == "toolchain" { found = 1 } END { exit !found }' "$mod"; then echo "$mod has a toolchain line"; failed=1; fi
         done
         if [ "$failed" = 1 ]; then
           echo "Set the go line in every go.mod to the root's, go $want, and delete every toolchain line."

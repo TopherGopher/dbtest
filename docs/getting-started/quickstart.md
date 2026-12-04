@@ -32,7 +32,7 @@ v2. If it requires neither, pick v2: driver v1 is in maintenance.
     client compiles, but at run time it is stored as the wrong type or
     refused.
 
-Fetch the dependencies and run the test. It needs a supported Go release, as the README says, and a
+Fetch the dependencies and run the test. It needs Go 1.26 or newer and a
 running Docker or Podman daemon:
 
 === "Driver v1"

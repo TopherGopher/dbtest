@@ -89,9 +89,8 @@ before=$(mktemp -d) after=$(mktemp -d)
   `go.work` out of commits. If `go work sync` has rewritten the modules'
   `go.mod` and `go.sum` files, restore them all with
   `git checkout -- go.mod go.sum '*/go.mod' '*/go.sum'`.
-- **Every `go.mod` says the latest patch of the older supported Go release,
-  and none has a `toolchain` line.** Only `go.mod` files carry the number, so
-  raising it edits `go.mod` files alone. When Go releases a new patch of that
+- **Every `go.mod` says the latest patch of the older supported Go release
+  (1.26), and none has a `toolchain` line.** When Go releases a new patch of that
   release, raise the `go` line by hand in every `go.mod`; Dependabot does not.
   When Go releases 1.28, the `go` lines move to the latest 1.27 patch and the
   test matrix in `.github/workflows/go.yml` to `1.27.x` and `1.28.x`. CI fails
