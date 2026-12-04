@@ -35,6 +35,22 @@ go test -race ./...                     # root module
 Integration tests need a Docker daemon, and pull the images they use. Without
 a daemon they fail rather than skip.
 
+CI also checks every module for known vulnerabilities in the code it calls,
+with `govulncheck`, which `.github/tools/go.mod` pins. Run it from the
+repository root, in each module:
+
+```sh
+for dir in . mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
+  echo "== $dir"
+  (cd .github/tools && go tool govulncheck -C "$PWD/../../$dir" ./...)
+done
+```
+
+A new advisory can fail the job on code that has not changed. If an advisory
+has no fixed version yet, open an issue that names it, and leave the job
+failing until a fixed version exists and a pull request adopts it.
+`govulncheck` has no way to ignore one finding.
+
 ### Benchmarks and fuzzing
 
 The Docker client benchmarks run against an in-process fake Docker daemon,

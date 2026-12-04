@@ -119,6 +119,35 @@ jobs:
         go vet -v ./...
         go build -v ./...
 
+  # Reports known vulnerabilities in the code each module calls. It is a job
+  # of its own, so that a new advisory shows on every pull request without
+  # being a check a merge must wait for. govulncheck exits 3 when the code
+  # calls a vulnerable function, which fails the step; a vulnerability the
+  # code only imports does not. It is run through the tools module, whose
+  # go.mod pins it, and checks each module with -C.
+  vulnerabilities:
+    name: Vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    # Every module is checked even after one fails, and the step then fails.
+    - name: Check every module for known vulnerabilities
+      run: |
+        failed=0
+        for dir in . mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
+          echo "== $dir"
+          (cd .github/tools && go tool govulncheck -C "$GITHUB_WORKSPACE/$dir" ./...) || failed=1
+        done
+        exit "$failed"
+
   # Checks that a start reaches mongod in each setup CI commonly runs tests
   # in: sibling containers, the host network, Docker-in-Docker and a daemon
   # over TCP. The test job runs on the daemon's own machine, so it cannot
