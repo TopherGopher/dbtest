@@ -123,8 +123,8 @@ func Names() []string {
 // the others need. Reap returns when ctx ends, even if a teardown ignores
 // ctx; that teardown keeps running in the background. The error is a
 // [ReapError] naming each failure, including a panic, a teardown that ended
-// its goroutine without returning, and a teardown that had
-// not finished. A failed teardown is not kept for a second attempt.
+// its goroutine without returning, and a teardown that had not finished. A
+// failed teardown is not kept for a second attempt.
 func Reap(ctx context.Context) error {
 	entries := takeEntries()
 	outcomes := make(chan outcome, len(entries))
