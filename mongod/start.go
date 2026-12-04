@@ -49,9 +49,15 @@ func StartWithOptions(ctx context.Context, opts Options) (*Container, error) {
 	if err != nil {
 		return nil, err
 	}
+	caFile, err := cfg.writeCAFile(certs)
+	if err != nil {
+		return nil, err
+	}
 	c := newContainer(r.Host, cfg, docker, certs)
+	c.caFile = caFile
 	reached, err := c.ctr.Start(ctx, c.spec(cfg, r))
 	if err != nil {
+		c.removeCAFile()
 		return nil, err
 	}
 	c.host, c.port = reached.Host, reached.Port
@@ -206,9 +212,18 @@ func (c *Container) spec(cfg config, r hostaddr.Reach) container.Spec {
 		Ready:        c.ready(cfg),
 		AfterReady:   c.afterReady(cfg),
 		BeforeRemove: c.shutdownBeforeRemove(cfg),
+		AfterRemove:  c.afterRemove(),
 		ExitAdvice:   cfg.exitAdvice(),
 		Advice:       cfg.notReadyAdvice,
 	}
+}
+
+// afterRemove deletes the CA certificate file once the container is gone.
+func (c *Container) afterRemove() func() {
+	if c.caFile == "" {
+		return nil
+	}
+	return c.removeCAFile
 }
 
 // pullFor pulls an image the daemon does not have, from a mirror if its own

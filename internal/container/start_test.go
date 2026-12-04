@@ -270,3 +270,46 @@ func TestAContainerRemovedBeforeItsFirstInspectIsReportedAsRemoved(t *testing.T)
 	require.ErrorAs(t, err, &removed, "with the details")
 	assert.Equal(t, "removed", removed.Status, "it was removed")
 }
+
+// An AfterRemove hook counts how often it ran.
+func countingAfterRemove(s *container.Spec) *atomic.Int32 {
+	var ran atomic.Int32
+	s.AfterRemove = func() { ran.Add(1) }
+	return &ran
+}
+
+func TestAfterRemoveRunsOnlyOnceTheDaemonHasRemovedTheContainer(t *testing.T) {
+	m := daemon(func(int) (dockerclient.ContainerInspect, error) { return inspected(""), nil })
+	var removals atomic.Int32
+	refused := errors.New("the daemon refused")
+	m.ContainerRemoveFunc = func(context.Context, string, dockerclient.RemoveOptions) error {
+		if removals.Add(1) == 1 {
+			return refused
+		}
+		return nil
+	}
+	s := spec(time.Second)
+	ran := countingAfterRemove(&s)
+	c := newContainer(m)
+	_, err := c.Start(t.Context(), s)
+	require.NoError(t, err, "the container starts")
+
+	require.ErrorIs(t, c.Stop(t.Context()), refused, "the first removal fails")
+	assert.EqualValues(t, 0, ran.Load(), "a container that is still there keeps what the hook would delete")
+	require.NoError(t, c.Stop(t.Context()), "the second Stop succeeds")
+	assert.EqualValues(t, 1, ran.Load(), "and the hook runs")
+	require.NoError(t, c.Stop(t.Context()), "a third Stop does nothing")
+	assert.EqualValues(t, 1, ran.Load(), "so the hook does not run again")
+}
+
+func TestAfterRemoveRunsWhenAFailedStartRemovesTheContainer(t *testing.T) {
+	m := daemon(func(int) (dockerclient.ContainerInspect, error) { return inspected(""), nil })
+	m.ContainerStartFunc = func(context.Context, string) error { return errors.New("the daemon refused to start it") }
+	s := spec(time.Second)
+	ran := countingAfterRemove(&s)
+
+	_, err := newContainer(m).Start(t.Context(), s)
+
+	require.Error(t, err, "the start fails")
+	assert.EqualValues(t, 1, ran.Load(), "the container the failure removed has its hook run")
+}

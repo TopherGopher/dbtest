@@ -378,11 +378,9 @@ func exampleTLSDocker() (dockerclient.Client, func()) {
 	}
 }
 
-// With WithTLS, mongod accepts only TLS. A driver needs both the URI, which
-// says tls=true, and TLSConfig, which trusts the certificate made for the
-// container, applied in that order:
-//
-//	options.Client().ApplyURI(c.URI()).SetTLSConfig(c.TLSConfig())
+// With WithTLS, mongod accepts only TLS. The URI says tls=true and names a
+// file with the container's certificate authority, so a driver given only the
+// URI connects. TLSConfig is for a client that is not given a URI.
 func ExampleOptions_WithTLS() {
 	docker, closeDocker := exampleTLSDocker()
 	defer closeDocker()

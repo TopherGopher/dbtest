@@ -31,14 +31,17 @@ inst := mongotest.RunWithOptions(t, mongotest.DefaultOptions().WithReplicaSet("r
 ## Outside a test
 
 `Start` and `StartWithOptions` start and connect in the same way without a
-test. You call `Stop` when you are done. In `TestMain`, one server started this way can serve
-every test in the package:
+test. You call `Stop` when you are done. In `TestMain`, `Main` starts one
+server that can serve every test in the package, and stops it after the last:
 
 ```go
 --8<-- "mongotest/internal/sharedserver/sharedserver_test.go:test-main"
 ```
 
-Let `TestMain` return. Calling `os.Exit` would skip the deferred `Stop`.
+Use `Main` rather than `Start` with a deferred `Stop`: `os.Exit` would skip the
+`Stop`. Pass `Main`'s result to `os.Exit`, since without it a failed start
+exits 0. Its function stores the instance, and runs once, before any test.
+`MainWithOptions` takes options.
 [A container per package](parallel-tests.md#a-container-per-package) says
 more, and shows the tests that go with it.
 
@@ -67,7 +70,7 @@ service container, and starts nothing. Its instance has no container, and
 | Field or method | Use |
 | --- | --- |
 | The embedded `*mongo.Client` | Every driver method: `inst.Database("app")`, `inst.StartSession()`, … |
-| `inst.Container` | The [`*mongod.Container`](../reference/mongod.md#the-container), for scripts, commands and the TLS configuration. It is nil for an instance from `Attach`. |
+| `inst.Container` | The [`*mongod.Container`](../reference/mongod.md#the-container), for scripts and commands. It is nil for an instance from `Attach`. |
 | `inst.DatabaseFor(t)` | A new database that only this test uses, dropped when the test ends. Use it when tests share a server. |
 | `inst.URI()` | The connection string. It includes any password, so keep it out of logs. |
 | `inst.Stop(ctx)` | Disconnects, then removes the container. Safe to call more than once, even after a failed `Stop`. |
@@ -85,8 +88,9 @@ Most application code takes a URI, a `*mongo.Client` or a `*mongo.Database`.
     repo, err := NewRepository(inst.URI())
     ```
 
-    With `WithTLS`, the URI alone does not connect: the code also needs
-    `inst.Container.TLSConfig()`, which trusts the container's certificate.
+    With `WithTLS`, the URI names a file with the container's certificate
+    authority in `tlsCAFile`, so it connects on its own; see
+    [TLS](../reference/mongod.md#tls) for where the file is.
     Code that builds its own client must disconnect it before the container
     is removed; see [Order of cleanup](#order-of-cleanup).
 

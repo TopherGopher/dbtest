@@ -10,7 +10,7 @@
 // test ends. To start a server without a driver, use
 // [github.com/tophergopher/dbtest/postgres].
 //
-// To share one server across a package's tests, call [Start] in TestMain,
+// To share one server across a package's tests, call [Main] in TestMain,
 // and [Instance.DatabaseFor] in each test for a database of its own.
 package pgtest
 
@@ -59,8 +59,7 @@ type Instance struct {
 }
 
 // Start starts a PostgreSQL container with the default options and connects
-// to it. Call Stop when done. In TestMain, defer Stop and return after m.Run.
-// Calling os.Exit would skip the deferred Stop.
+// to it. Call Stop when done. In TestMain, use [Main] instead.
 func Start(ctx context.Context) (*Instance, error) {
 	return StartWithOptions(ctx, DefaultOptions())
 }

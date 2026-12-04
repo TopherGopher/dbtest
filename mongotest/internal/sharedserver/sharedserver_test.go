@@ -3,8 +3,7 @@
 package sharedserver
 
 import (
-	"context"
-	"log"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,17 +16,9 @@ import (
 var server *mongotest.Instance
 
 func TestMain(m *testing.M) {
-	ctx := context.Background()
-	var err error
-	if server, err = mongotest.Start(ctx); err != nil {
-		log.Fatal(err)
-	}
-	defer func() {
-		if err := server.Stop(ctx); err != nil {
-			log.Print(err)
-		}
-	}()
-	m.Run()
+	os.Exit(mongotest.Main(m, func(inst *mongotest.Instance) {
+		server = inst
+	}))
 }
 
 // --8<-- [end:test-main]
