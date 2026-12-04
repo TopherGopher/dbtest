@@ -63,7 +63,8 @@ large table of cases, share one and give each case its own database; see
 | Pull timeout | nine minutes, or `DBTEST_PULL_TIMEOUT` | the same |
 
 PostgreSQL containers carry MongoDB's label on purpose, so that one command
-finds every container dbtest started.
+finds every container dbtest started: see
+[The label](../guides/cleanup.md#3-the-label).
 
 ## The Docker client
 
