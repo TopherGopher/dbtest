@@ -5,6 +5,32 @@ what to do if it affects you.
 
 ## Unreleased
 
+### Starts and shutdown that cope with an ended context
+
+- **`ReapRunningContainers` removes containers even if its context has ended,**
+  in `mongod` and `postgres`. It takes up to 30 seconds, as `Stop` does, so a
+  shutdown can pass a context that a signal has cancelled. Before, it removed
+  nothing and forgot the containers. A teardown that ends its goroutine, as
+  `t.FailNow` in a logger does, no longer makes it wait for ever.
+- **A start whose context ends during the image pull now matches
+  `ErrNotReady`,** as it does at every other step. `errors.As` still finds the
+  pull's `*StartError` inside the `*NotReadyError`. A pull that runs out of
+  its own pull timeout is reported as before.
+- **A start cut short under a name set with `WithName` logs a warning,** at
+  warn level, that a container with that name may exist, with the
+  `docker rm -fv` command that removes it. dbtest still removes only a name it
+  generated.
+
+### `Run` says when it is pulling
+
+- **With no logger set, `Run` and `RunWithOptions` write the pulling line to
+  the test's log,** in all five packages, so a first run does not look hung.
+- **A failed start in `mongotest.Run`, `mongotestv2.Run` and `pgtest.Run` now
+  fails the test with the message of `mongod` or `postgres`:** `mongod: cannot
+  start MongoDB: ...` or `postgres: cannot start PostgreSQL: ...`. Before,
+  the two MongoDB wrappers began `mongotest:` or `mongotestv2:`, and `pgtest`
+  gave the bare error. Change anything that matches on the old prefix.
+
 ### A container for a test in one call
 
 - **`mongod.Run(tb)` and `postgres.Run(tb)` start a container for a test,**
