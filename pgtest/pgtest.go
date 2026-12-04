@@ -65,7 +65,8 @@ func Start(ctx context.Context) (*Instance, error) {
 }
 
 // StartWithOptions starts a PostgreSQL container and connects to it. If the
-// clients cannot connect, the container is removed.
+// clients cannot connect, the container is removed. A PG* variable that pgx
+// cannot use fails the start with [ErrInvalidEnvironment].
 func StartWithOptions(ctx context.Context, opts Options) (*Instance, error) {
 	c, err := postgres.StartWithOptions(ctx, opts)
 	if err != nil {
@@ -73,10 +74,21 @@ func StartWithOptions(ctx context.Context, opts Options) (*Instance, error) {
 	}
 	inst, err := Attach(ctx, c.URI())
 	if err != nil {
-		return nil, errors.Join(err, c.Stop(ctx))
+		return nil, errors.Join(containerURIError(err), c.Stop(ctx))
 	}
 	inst.Container = c
 	return inst, nil
+}
+
+// containerURIError explains a failure to read the container's own
+// connection string, which is always well formed: if PG* variables are set,
+// one of them is the cause. Any other error is returned as it is.
+func containerURIError(err error) error {
+	names := pgVariables()
+	if errors.Is(err, ErrInvalidURI) && len(names) > 0 {
+		return &environmentError{names: names}
+	}
+	return err
 }
 
 // Run starts a PostgreSQL container for a test and connects to it, and

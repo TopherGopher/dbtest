@@ -135,6 +135,7 @@ the server must be PostgreSQL 13 or later.
 | --- | --- |
 | `ErrNotConnected` | A client could not connect to the server. |
 | `ErrInvalidURI` | `Attach` was given a URI that is empty or that pgx cannot read. |
+| `ErrInvalidEnvironment` | `Start` could not read the container's connection string, because a `PG*` environment variable holds a value pgx cannot use. The message names the variables that are set, never their values. |
 | `ErrConnectionsHeld` | Connections were still in use when the clients were closed. |
 
 `Start` and `StartWithOptions` also return the

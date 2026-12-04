@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -181,6 +182,37 @@ func TestAttachRefusesAURIItCannotRead(t *testing.T) {
 		require.ErrorIs(t, err, pgtest.ErrInvalidURI, "a URI pgx cannot read is told apart from a server that cannot be reached")
 		assert.NotContains(t, err.Error(), "hunter", "and no part of the password is in the error, so it is safe to log")
 		assert.NotContains(t, err.Error(), "two", "not even the part pgx fails to mask")
+	}
+}
+
+func TestIntegrationStartNamesAPGVariableThatBreaksTheConnectionString(t *testing.T) {
+	cases := []struct {
+		name, variable string
+		env            map[string]string
+	}{
+		{"unknown service", "PGSERVICE", map[string]string{
+			"PGSERVICE":     "nosuch",
+			"PGSERVICEFILE": filepath.Join(t.TempDir(), "absent.conf"),
+		}},
+		{"unreadable timeout", "PGCONNECT_TIMEOUT", map[string]string{"PGCONNECT_TIMEOUT": "abc"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// t.Setenv forbids t.Parallel, so these run one after the other.
+			t.Setenv("PGPASSWORD", "hunter2")
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			t.Cleanup(cancel)
+
+			_, err := pgtest.Start(ctx)
+
+			require.ErrorIs(t, err, pgtest.ErrInvalidEnvironment, "a bad PG* variable is reported as the environment's fault")
+			assert.NotErrorIs(t, err, pgtest.ErrInvalidURI, "and not as a URI the caller gave")
+			assert.Contains(t, err.Error(), c.variable, "the variable that may be wrong is named")
+			assert.NotContains(t, err.Error(), "hunter2", "and no value is shown")
+		})
 	}
 }
 

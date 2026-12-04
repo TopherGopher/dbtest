@@ -5,6 +5,14 @@ what to do if it affects you.
 
 ## Unreleased
 
+### pgtest names the `PG*` variable that breaks a start
+
+- **`pgtest.Start` and `Run` return `ErrInvalidEnvironment` when a `PG*`
+  variable in the environment holds a value pgx cannot use,** such as a
+  `PGSERVICE` that names no service. They used to return `ErrInvalidURI`,
+  which pointed at a URI the caller never gave. The message names the `PG*`
+  variables that are set, never their values. `Attach` is unchanged.
+
 ### A container for a test in one call
 
 - **`mongod.Run(tb)` and `postgres.Run(tb)` start a container for a test,**

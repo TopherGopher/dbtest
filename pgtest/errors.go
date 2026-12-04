@@ -3,6 +3,9 @@ package pgtest
 import (
 	"errors"
 	"fmt"
+	"os"
+	"slices"
+	"strings"
 )
 
 // ErrNotConnected is returned when a client could not connect to the server.
@@ -40,3 +43,35 @@ func (e *heldError) Error() string {
 }
 
 func (e *heldError) Is(target error) bool { return target == ErrConnectionsHeld }
+
+// ErrInvalidEnvironment is returned by Start and StartWithOptions when a
+// PG* environment variable holds a value pgx cannot use, so the container's
+// connection string cannot be read. The message names the PG* variables that
+// are set, never their values.
+var ErrInvalidEnvironment = errors.New("pgtest: a PG* variable in the environment holds a value pgx cannot use")
+
+// environmentError names the PG* variables that were set when the
+// container's connection string could not be read. It matches
+// ErrInvalidEnvironment.
+type environmentError struct{ names []string }
+
+func (e *environmentError) Error() string {
+	return "pgtest: cannot read the container's connection string, because a PG* variable in the environment " +
+		"holds a value pgx cannot use. Correct or unset the one that is wrong among: " + strings.Join(e.names, ", ")
+}
+
+func (e *environmentError) Is(target error) bool { return target == ErrInvalidEnvironment }
+
+// pgVariables returns the names of the PG* variables that are set to a
+// value, sorted. It never returns a value, because PGPASSWORD is one.
+func pgVariables() []string {
+	var names []string
+	for _, kv := range os.Environ() {
+		name, value, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "PG") && value != "" {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
