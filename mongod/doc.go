@@ -6,8 +6,8 @@
 // That runs docker.io/library/mongo:8.0, the official image, waits up to a
 // minute for mongod, and removes the container when the test ends. If MongoDB
 // does not start, [Run] fails the test. The package imports no MongoDB
-// driver: hand [Container.URI] to whichever one you use, and with
-// [Options.WithTLS] also [Container.TLSConfig].
+// driver: hand [Container.URI] to whichever one you use. See
+// [Options.WithTLS] for the CA file the URI names with TLS.
 //
 // Outside a test, call [Start] rather than Run, and stop the container
 // yourself:

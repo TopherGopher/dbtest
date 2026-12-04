@@ -24,6 +24,7 @@ type Container struct {
 	host       string
 	port       int
 	certs      *certificates // nil without WithTLS
+	caFile     string        // the CA certificate certs holds, on this machine; "" without WithTLS
 	docker     dockerclient.Client
 	logger     dockerclient.Logger
 }
@@ -111,10 +112,10 @@ func (c *Container) Host() string { return c.host }
 //
 //	mongodb://127.0.0.1:32768/?directConnection=true
 //	mongodb://admin:secret@127.0.0.1:32768/?directConnection=true   // WithAuth
-//	mongodb://127.0.0.1:32768/?directConnection=true&tls=true       // WithTLS
+//	mongodb://127.0.0.1:32768/?directConnection=true&tls=true&tlsCAFile=%2Ftmp%2Fmongotest-1a2b3c4d-123-ca.pem   // WithTLS
 //
-// With WithTLS the driver also needs [Container.TLSConfig], which trusts the
-// container's certificate.
+// With WithTLS, tlsCAFile names a file that makes a client given only the
+// URI trust the server; see [Options.WithTLS] for where the file is.
 //
 // directConnection makes a driver use this address. Without it a driver
 // switches to the address a replica set member advertises, which only works
@@ -130,12 +131,12 @@ func (c *Container) uri(password string) string {
 	var b strings.Builder
 	b.WriteString("mongodb://")
 	if c.username != "" {
-		b.WriteString(escapeUserinfo(c.username) + ":" + escapeUserinfo(password) + "@")
+		b.WriteString(escapeURIPart(c.username) + ":" + escapeURIPart(password) + "@")
 	}
 	b.WriteString(addr(c.host, c.Port()))
 	b.WriteString("/?directConnection=true")
 	if c.certs != nil {
-		b.WriteString("&tls=true")
+		b.WriteString("&tls=true&tlsCAFile=" + escapeURIPart(c.caFile))
 	}
 	return b.String()
 }
@@ -143,10 +144,10 @@ func (c *Container) uri(password string) string {
 // unreserved are the characters a connection string never needs escaped.
 const unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 
-// escapeUserinfo percent-encodes a username or password for a connection
-// string. net/url is not strict enough: it leaves "$" and "+" alone, and
+// escapeURIPart percent-encodes a username, a password or a file path for a
+// connection string. net/url is not strict enough: it leaves "$" and "+" alone, and
 // drivers disagree about what those mean.
-func escapeUserinfo(s string) string {
+func escapeURIPart(s string) string {
 	const hex = "0123456789ABCDEF"
 	var b strings.Builder
 	for i := range len(s) {

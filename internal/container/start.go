@@ -63,6 +63,14 @@ type Spec struct {
 	// gets at most half the time the removal has left, and the removal goes
 	// ahead whatever it does.
 	BeforeRemove func(ctx context.Context)
+	// AfterRemove runs once, after the daemon has removed the container,
+	// including one a failed start removed, for example to delete a file the
+	// container's clients read. It does not run when the removal fails, so a
+	// Stop that is tried again still finds the container, and what it needs,
+	// in place. A start that fails before the daemon creates anything, or
+	// that ends because Stop came first, does not run it: the caller cleans
+	// up after those.
+	AfterRemove func()
 	// ExitAdvice, if set, is what an ExitedError says to try, such as
 	// giving each container its own volume.
 	ExitAdvice string
@@ -88,6 +96,9 @@ type Endpoint struct {
 // over.
 func (c *Container) Start(ctx context.Context, spec Spec) (Endpoint, error) {
 	spec.Request.Labels = withSharedLabel(spec.Request.Labels)
+	// Set before anything is created, so a removal by the reaper or by Stop
+	// at any point from here on still runs it.
+	c.setAfterRemove(spec.AfterRemove)
 	s := &start{c: c, spec: spec, ref: spec.Request.Image, host: spec.Host}
 	// A context that had already ended was not ended by a wait for a turn.
 	var lastErr error

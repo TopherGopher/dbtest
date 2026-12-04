@@ -48,6 +48,32 @@ what to do if it affects you.
   `mongoexport`'s.** This adds tests only. The guide now says what CSV does
   not keep when read back with `mongoimport`.
 
+### A `TestMain` helper that always stops the server
+
+- **`mongotest`, `mongotestv2` and `pgtest` have `Main(m, use)` and
+  `MainWithOptions(m, opts, use)`.** They start the server, pass it to `use`,
+  run the tests, stop the server, and return the exit code, so
+  `os.Exit(mongotest.Main(...))` cannot skip the `Stop` the way `os.Exit`
+  after a deferred `Stop` does. If the server cannot start, they print the
+  error and return 1. If it cannot be stopped, they print the error and the
+  container's name.
+- **"What cannot be cleaned up" now lists the exits that leave containers
+  running:** `os.Exit` after a deferred `Stop`, `log.Fatal`, a panic, and
+  `go test -timeout`, with the [label command](https://tophergopher.github.io/dbtest/guides/cleanup/#3-the-label)
+  that removes what they leave.
+
+### The URI of a TLS container connects on its own
+
+- **`URI()` of a container started with `WithTLS` now ends
+  `&tls=true&tlsCAFile=<path>`,** naming a file in the temporary directory
+  that holds the container's certificate authority. A client given only the
+  URI, such as `mongosh`, a driver in another language or `exporter.New`, now
+  connects; `mongotest` and `mongotestv2` no longer set a TLS configuration
+  of their own. The file is removed with the container, and a process that is
+  killed leaves it behind. `TLSConfig()` still works, and code that passes it
+  as well as the URI is unaffected.
+
+
 ### A container for a test in one call
 
 - **`mongod.Run(tb)` and `postgres.Run(tb)` start a container for a test,**

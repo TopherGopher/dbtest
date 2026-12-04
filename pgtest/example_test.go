@@ -31,11 +31,22 @@ func ExampleRunWithOptions() {
 	_, _ = inst.DB.ExecContext(t.Context(), "CREATE EXTENSION IF NOT EXISTS pgcrypto")
 }
 
+// server is the instance a package's tests share.
+var server *pgtest.Instance
+
 // One server can serve every test in a package. This is the body of the
-// TestMain that starts it. It returns after m.Run and does not call os.Exit,
-// which would skip the deferred Stop and leave the container running.
-func ExampleStart() {
+// TestMain that starts it. Main stops the server before the process exits,
+// which a deferred Stop followed by os.Exit would not.
+func ExampleMain() {
 	var m *testing.M // TestMain's own m
+	os.Exit(pgtest.Main(m, func(inst *pgtest.Instance) {
+		server = inst
+	}))
+}
+
+// Start gives a server the caller stops, outside a TestMain. In a TestMain,
+// use Main, since os.Exit would skip a deferred Stop.
+func ExampleStart() {
 	ctx := context.Background()
 	server, err := pgtest.Start(ctx) // a real TestMain assigns this to a package variable
 	if err != nil {
@@ -46,7 +57,7 @@ func ExampleStart() {
 			log.Print(err) // such as a connection a test never gave back
 		}
 	}()
-	m.Run()
+	// ... use the server
 }
 
 // Tests that share a server each take a database of their own, which is

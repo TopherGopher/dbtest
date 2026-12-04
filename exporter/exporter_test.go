@@ -114,6 +114,25 @@ func TestIntegrationWriteJSONWritesOneRelaxedDocumentPerLine(t *testing.T) {
 	assert.Equal(t, 5, lines, "one line for each document")
 }
 
+func TestIntegrationExportsFromATLSServerGivenOnlyItsURI(t *testing.T) {
+	// The shared server has no TLS, so this test starts its own.
+	c := mongod.RunWithOptions(t, mongod.DefaultOptions().WithTLS())
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	client, err := mongo.Connect(options.Client().ApplyURI(c.URI()))
+	require.NoError(t, err, "a client built from the URI alone is created")
+	defer client.Disconnect(ctx)
+	_, err = client.Database("app").Collection("people").InsertOne(ctx, bson.D{{Key: "name", Value: "Diana"}})
+	require.NoError(t, err, "the client trusts the server through the URI")
+	var out bytes.Buffer
+
+	n, err := exporter.New(c.URI(), "app", "people").WriteJSON(ctx, &out, exporter.JSONOptions{})
+
+	require.NoError(t, err, "the exporter trusts the server through the URI too")
+	assert.EqualValues(t, 1, n, "it exports the document")
+	assert.Equal(t, "Diana", firstDocument(t, &out)["name"], "and it is the one inserted")
+}
+
 func TestIntegrationCanonicalJSONKeepsTheBSONType(t *testing.T) {
 	uri := seeded(t)
 	var out bytes.Buffer

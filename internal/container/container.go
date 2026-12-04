@@ -32,7 +32,7 @@ type Container struct {
 	docker dockerclient.Client
 	logger dockerclient.Logger
 
-	// mu guards stopped, reaperHandle and beforeRemove, and the writing of
+	// mu guards stopped, reaperHandle, beforeRemove and afterRemove, and the writing of
 	// id, which Create does once; after that id is read without the lock.
 	// Stop can be called from a defer, a test cleanup and the reaper at
 	// once, and holds mu while it waits for the daemon; see lockContext.
@@ -41,6 +41,7 @@ type Container struct {
 	stopped      bool
 	reaperHandle reaper.Handle
 	beforeRemove func(context.Context) // see Spec.BeforeRemove
+	afterRemove  func()                // see Spec.AfterRemove
 	// stopWanted says Stop has been called, by the caller or the reaper.
 	// Create's caller reads it to learn that Stop came while the daemon was
 	// creating the container.
@@ -113,6 +114,14 @@ func (c *Container) setBeforeRemove(f func(context.Context)) {
 	c.beforeRemove = f
 }
 
+// setAfterRemove records what to run after Stop or the reaper has removed
+// the container.
+func (c *Container) setAfterRemove(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.afterRemove = f
+}
+
 // forget drops a container the daemon never created, so that nothing tries
 // to remove it.
 func (c *Container) forget() {
@@ -162,6 +171,7 @@ func (c *Container) stop(ctx context.Context) error {
 	}
 	c.stopped = true
 	reaper.Unregister(c.reaperHandle)
+	c.runAfterRemove()
 	c.logger.Debug("Removed the container and its anonymous volumes.", "container", c.name, "id", ShortID(c.id))
 	return nil
 }
@@ -181,6 +191,15 @@ func (c *Container) runBeforeRemove(ctx context.Context) {
 		defer cancel()
 	}
 	hook(ctx)
+}
+
+// runAfterRemove runs the hook Start set, once. The caller holds mu.
+func (c *Container) runAfterRemove() {
+	hook := c.afterRemove
+	c.afterRemove = nil
+	if hook != nil {
+		hook()
+	}
 }
 
 // remove has the daemon remove the container. If Create got no id, there is
