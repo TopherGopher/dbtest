@@ -238,8 +238,15 @@ jobs:
           -skip 'WellKnownImagesStart|AtlasLocal|WithAuthIsEnforced|AReplicaSetWithAuth|DataOnANamedVolume|AStartInAContainer|ContainersStartedTogether|ImageDoesNotExist|LegacyShell' \
           ./mongod/
 
+  # Tests each module in a job of its own, on each of two Go releases, all at
+  # once. The modules have their own go.mod files, so nothing ties them to one
+  # job, and the slowest module, not the sum of all, sets the wait. Each job
+  # tests from its module's directory, so a module is tested with the
+  # dependency versions its own go.mod and go.sum name, which are the ones its
+  # users get. A go.work would resolve every module's dependencies together,
+  # so it is not used.
   test:
-    name: Test (Go ${{ matrix.go }})
+    name: Test ${{ matrix.module }} (Go ${{ matrix.go }})
     runs-on: ubuntu-latest
     # One step may wait 25 minutes on an image pull, as DBTEST_PULL_TIMEOUT
     # below allows.
@@ -251,6 +258,8 @@ jobs:
         # 1.26 is no longer supported: move this to 1.27.x and 1.28.x, and
         # the go line in every go.mod to the latest 1.27 patch.
         go: ['1.26.x', '1.27.x']
+        # The root module, and the directory of each other module.
+        module: [root, mongotest, mongotestv2, mobyclient, exporter, mongotest/exporter, pgtest]
     # A pull keeps retrying at its last registry until its pull timeout.
     # Twenty-five minutes outlasts most rate limits there, such as ECR
     # Public's for clients that are not logged in, and stays under the
@@ -269,6 +278,18 @@ jobs:
       with:
         # No later step pushes, so the token need not stay in the git config.
         persist-credentials: false
+    # The module's directory, and a name for its coverage artifact: an
+    # artifact's name cannot hold a slash.
+    - name: Find the module's directory
+      id: module
+      env:
+        MODULE: ${{ matrix.module }}
+      run: |
+        dir=$MODULE
+        if [ "$MODULE" = root ]; then dir=.; fi
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+        echo "artifact=coverage-${MODULE//\//-}" >> "$GITHUB_OUTPUT"
+
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
@@ -277,19 +298,297 @@ jobs:
         # line.
         go-version: ${{ matrix.go }}
         check-latest: true
-    # Its outcome is success only if the checkout and Go setup before it
-    # passed, because a step after a failure is skipped. The test steps below
-    # that run after a failure check it.
+        # Each job keeps a cache of its own, keyed by the go.sum and go.mod
+        # of the module it tests. A job saves a cache only if none has its
+        # key, so a key shared with a job that builds less would keep the
+        # poorer cache. The other jobs hash the root go.sum alone, so the
+        # go.mod is what gives the root module's job a key of its own, and it
+        # tells apart two modules whose go.sum files are the same.
+        cache-dependency-path: |
+          ${{ steps.module.outputs.dir }}/go.sum
+          ${{ steps.module.outputs.dir }}/go.mod
+
     - name: Get dependencies
-      id: deps
+      run: go mod download
+
+    # Every module's go line is the oldest Go that may build it, and CI sets
+    # up Go from the root's. This step fails if a go.mod says a different
+    # version or has a toolchain line. To fix it, set every go line to the
+    # root's and delete the toolchain lines.
+    - name: Check every module has the same go line and no toolchain line
+      run: |
+        want=$(awk '$1 == "go" { print $2 }' go.mod)
+        [ -n "$want" ] || { echo "The root go.mod has no go line."; exit 1; }
+        failed=0
+        for mod in $(git ls-files go.mod '*/go.mod'); do
+          got=$(awk '$1 == "go" { print $2 }' "$mod")
+          echo "$mod: go $got"
+          if [ "$got" != "$want" ]; then failed=1; fi
+          if awk '$1 == "toolchain" { found = 1 } END { exit !found }' "$mod"; then echo "$mod has a toolchain line"; failed=1; fi
+        done
+        if [ "$failed" = 1 ]; then
+          echo "Set the go line in every go.mod to the root's, go $want, and delete every toolchain line."
+          exit 1
+        fi
+
+    # gofmt works on files, not modules, so one run from the root checks
+    # every module.
+    - name: Check formatting
+      run: |
+        unformatted=$(gofmt -l .)
+        if [ -n "$unformatted" ]; then
+          echo "These files need gofmt -w:"
+          echo "$unformatted"
+          exit 1
+        fi
+
+    - name: Vet
+      run: go vet -v ./...
+
+    - name: Build
+      run: go build -v ./...
+
+    # The root ./... does not reach mongotest, mongotestv2, the exporter,
+    # its old path, mobyclient or pgtest, which have their own go.mod files,
+    # so each gets its own steps. Testing each module from its own go.mod tests the dependency
+    # versions that module's users get. A go.work would resolve every
+    # module's dependencies together, so the root could be tested against
+    # newer versions another module requires.
+    #
+    # mongotest is its own module, so that only its callers download
+    # MongoDB's Go driver.
+    - name: Vet and build mongotest
+      working-directory: ./mongotest
+      run: |
+        go vet -v ./...
+        go build -v ./...
+
+    # mongotestv2 is its own module, so that its callers build driver v2
+    # and no part of driver v1. The module check guards against a v1 import
+    # pasted in from the files mongotestv2 copies from mongotest.
+    - name: Vet and build mongotestv2
+      working-directory: ./mongotestv2
+      run: |
+        go vet -v ./...
+        go build -v ./...
+        modules=$(go list -test -deps -f '{{with .Module}}{{.Path}}{{end}}' ./...)
+        if printf '%s\n' "$modules" | grep -qx 'go.mongodb.org/mongo-driver'; then
+          echo "The mongotestv2 module builds MongoDB's Go driver v1. Import go.mongodb.org/mongo-driver/v2 packages in place of go.mongodb.org/mongo-driver ones."
+          exit 1
+        fi
+
+    - name: Vet and build mobyclient
+      working-directory: ./mobyclient
+      run: |
+        go vet -v ./...
+        go build -v ./...
+
+    # The exporter is its own module, so that only callers who export pay
+    # for mongo-tools.
+    - name: Vet and build exporter
+      working-directory: ./exporter
+      run: |
+        go vet -v ./...
+        go build -v ./...
+
+    # The exporter's old path, kept for v0.4.0 only, forwards to exporter.
+    - name: Vet and build the exporter's old path
+      working-directory: ./mongotest/exporter
+      run: |
+        go vet -v ./...
+        go build -v ./...
+
+    # pgtest is its own module, so that only its callers download pgx.
+    - name: Vet and build pgtest
+      working-directory: ./pgtest
+      run: |
+        go vet -v ./...
+        go build -v ./...
+
+  # Reports known vulnerabilities in the code each module calls. It is a job
+  # of its own, so that a new advisory shows on every pull request without
+  # being a check a merge must wait for. govulncheck exits 3 when the code
+  # calls a vulnerable function, which fails the step; a vulnerability the
+  # code only imports does not. It is run through the tools module, whose
+  # go.mod pins it, and checks each module with -C.
+  vulnerabilities:
+    name: Vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    # Every module is checked even after one fails, and the step then fails.
+    - name: Check every module for known vulnerabilities
+      run: |
+        failed=0
+        for dir in . mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
+          echo "== $dir"
+          (cd .github/tools && go tool govulncheck -C "$GITHUB_WORKSPACE/$dir" ./...) || failed=1
+        done
+        exit "$failed"
+
+  # Checks that a start reaches mongod in each setup CI commonly runs tests
+  # in: sibling containers, the host network, Docker-in-Docker and a daemon
+  # over TCP. The test job runs on the daemon's own machine, so it cannot
+  # check these. .github/reach-setups.sh prepares each setup. Run it by hand
+  # with a setup's name to reproduce a failure.
+  reach:
+    name: Reach mongod (${{ matrix.setup }})
+    runs-on: ubuntu-latest
+    # A start may pull an image, which can take up to 9 minutes.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        setup: [sibling, host-network, dind, tcp]
+    steps:
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    # dind runs a privileged docker:dind container. sibling, host-network
+    # and tcp give a container the runner's Docker socket.
+    - name: Start mongod in this setup and talk to it
+      env:
+        SETUP: ${{ matrix.setup }}
+      run: .github/reach-setups.sh "$SETUP"
+
+  # Runs the mongod package's integration tests once for each MongoDB release
+  # dbtest supports, 4.4 and newer, with the image for that version. The
+  # images come from this repository's copies on ghcr.io, which the Copy
+  # images workflow keeps; before a version's copy exists, a pull moves on to
+  # Docker Hub. Keep the versions in step with the copy workflow's matrix and
+  # pull.CopiedImages.
+  mongod-versions:
+    name: mongod (MongoDB ${{ matrix.mongo }})
+    runs-on: ubuntu-latest
+    # One go test of up to 30 minutes, after a pull that may wait 25.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mongo: ['4.4', '5.0', '6.0', '7.0', '8.0', '8.3', '9.0']
+    env:
+      DBTEST_PULL_TIMEOUT: 25m
+      MONGOTEST_IMAGES: ghcr.io/tophergopher/dbtest/library/mongo:${{ matrix.mongo }},docker.io/library/mongo:${{ matrix.mongo }},public.ecr.aws/docker/library/mongo:${{ matrix.mongo }}
+    steps:
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    - name: Get dependencies
+      run: go mod download
+    # Only a test whose name starts with TestIntegration starts a container,
+    # and only one that names no image and no version follows this job's
+    # version. A test that names its own image or version runs the same image
+    # in every job, so -skip leaves out each one whose name has a part listed
+    # there; the test job runs them. A test that names its image and is
+    # missing from the -skip list only costs extra pulls.
+    - name: Test mongod
+      run: |
+        go test -race -shuffle=on -timeout=30m -run '^TestIntegration' \
+          -skip 'WellKnownImagesStart|AtlasLocal|WithAuthIsEnforced|AReplicaSetWithAuth|DataOnANamedVolume|AStartInAContainer|ContainersStartedTogether|ImageDoesNotExist|LegacyShell' \
+          ./mongod/
+
+  # Tests each module in a job of its own, on each of two Go releases, all at
+  # once. The modules have their own go.mod files, so nothing ties them to one
+  # job, and the slowest module, not the sum of all, sets the wait. Each job
+  # tests from its module's directory, so a module is tested with the
+  # dependency versions its own go.mod and go.sum name, which are the ones its
+  # users get. A go.work would resolve every module's dependencies together,
+  # so it is not used.
+  test:
+    name: Test ${{ matrix.module }} (Go ${{ matrix.go }})
+    runs-on: ubuntu-latest
+    # One step may wait 25 minutes on an image pull, as DBTEST_PULL_TIMEOUT
+    # below allows.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The two Go releases the Go team supports. When Go releases 1.28,
+        # 1.26 is no longer supported: move this to 1.27.x and 1.28.x, and
+        # the go line in every go.mod to the latest 1.27 patch.
+        go: ['1.26.x', '1.27.x']
+        # The root module, and the directory of each other module.
+        module: [root, mongotest, mongotestv2, mobyclient, exporter, mongotest/exporter, pgtest]
+    # A pull keeps retrying at its last registry until its pull timeout.
+    # Twenty-five minutes outlasts most rate limits there, such as ECR
+    # Public's for clients that are not logged in, and stays under the
+    # -timeout=30m of each go test.
+    #
+    # The tests ask ghcr.io first, which publishes no pull limit, and the
+    # registries that limit pulls only when it fails. Consumers of the
+    # library keep Docker Hub first.
+    env:
+      DBTEST_PULL_TIMEOUT: 25m
+      MONGOTEST_IMAGES: ghcr.io/tophergopher/dbtest/library/mongo:8.0,docker.io/library/mongo:8.0,public.ecr.aws/docker/library/mongo:8.0
+      DBTEST_POSTGRES_IMAGES: ghcr.io/tophergopher/dbtest/library/postgres:18,docker.io/library/postgres:18,public.ecr.aws/docker/library/postgres:18
+    steps:
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+    # The module's directory, and a name for its coverage artifact: an
+    # artifact's name cannot hold a slash.
+    - name: Find the module's directory
+      id: module
+      env:
+        MODULE: ${{ matrix.module }}
+      run: |
+        dir=$MODULE
+        if [ "$MODULE" = root ]; then dir=.; fi
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+        echo "artifact=coverage-${MODULE//\//-}" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        # check-latest installs the newest patch of the leg's release, not
+        # an older one cached on the runner, which could be below the go
+        # line.
+        go-version: ${{ matrix.go }}
+        check-latest: true
+        # Each job keeps a cache of its own, keyed by the go.sum of the
+        # module it tests. The workflow file is in the key too, so the root
+        # module's job does not share the key of the other jobs that hash
+        # only the root go.sum: a job saves a cache only if none has its key,
+        # and a job that builds less would save a poorer one.
+        cache-dependency-path: |
+          ${{ steps.module.outputs.dir }}/go.sum
+          .github/workflows/go.yml
+
+    - name: Get dependencies
+      working-directory: ${{ steps.module.outputs.dir }}
       run: go mod download
 
     # The tests of the reaper, which removes containers when a test run is
     # interrupted, start two helper programs, reaphelper and ignorehelper,
     # and go test does not count coverage in programs the tests start. Setting
     # DBTEST_HELPER_COVERDIR makes the tests build the helpers with coverage
-    # and write it to that directory.
-    - name: Test package
+    # and write it to that directory. Only the root module's tests start the
+    # helpers.
+    - name: Test the root module
+      if: matrix.module == 'root'
       env:
         DBTEST_HELPER_COVERDIR: ${{ runner.temp }}/helper-coverage
       run: |
@@ -303,6 +602,7 @@ jobs:
     # of each file is its coverage mode, and the two must match for the
     # counts to add up.
     - name: Add the helper programs' coverage
+      if: matrix.module == 'root'
       env:
         DBTEST_HELPER_COVERDIR: ${{ runner.temp }}/helper-coverage
       run: |
@@ -315,47 +615,51 @@ jobs:
           coverage.out helpers.out > merged.out
         mv merged.out coverage.out
 
-    # Each module's test step runs even when an earlier one failed, so one
-    # failing module does not hide the rest. A cancelled run, or a failed
-    # setup, still stops them. The coverage steps at the end have no such
-    # condition, so any failure skips them.
-    - name: Test mongotest
-      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-      working-directory: ./mongotest
-      run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
-
-    - name: Test mongotestv2
-      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-      working-directory: ./mongotestv2
-      run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
-
     # mobyclient's conformance and benchmark suites are the same ones
     # dockerapi runs.
-    - name: Test mobyclient
-      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-      working-directory: ./mobyclient
+    - name: Test the module
+      if: matrix.module != 'root'
+      working-directory: ${{ steps.module.outputs.dir }}
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
-    - name: Test exporter
-      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-      working-directory: ./exporter
-      run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
-
-    - name: Test the exporter's old path
-      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-      working-directory: ./mongotest/exporter
-      run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
-
-    - name: Test pgtest
-      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-      working-directory: ./pgtest
-      run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
-
-    # Writes each module's total to the run's summary page, once, from the
-    # leg that uses the Go that go.mod pins. go tool cover runs inside each
-    # module, because only that module's go.mod resolves its packages.
-    - name: Write the coverage summary
+    # Coverage is reported once, from the leg that uses the Go that go.mod
+    # pins, by the coverage job.
+    - name: Keep the module's coverage
       if: matrix.go == '1.27.x'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.module.outputs.artifact }}
+        path: ${{ steps.module.outputs.dir }}/coverage.out
+        if-no-files-found: error
+
+  # Writes each module's total to the run's summary page, and sends every
+  # module's coverage to Coveralls as one report. It runs only if every test
+  # job passed. go tool cover runs inside each module, because only that
+  # module's go.mod resolves its packages.
+  coverage:
+    name: Coverage
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    # Each artifact lands in a directory of its own, named for it.
+    - name: Download every module's coverage
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: coverage-*
+        path: ${{ runner.temp }}/coverage
+    - name: Write the coverage summary
+      env:
+        COVERAGE: ${{ runner.temp }}/coverage
       run: |
         {
           echo "### Test coverage"
@@ -363,19 +667,26 @@ jobs:
           echo "| Module | Statements covered |"
           echo "| --- | --- |"
           for dir in . mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
-            total=$(cd "$dir" && go tool cover -func=coverage.out | tail -n 1 | awk '{print $NF}')
-            echo "| ${dir/#./root} | $total |"
+            name=${dir/#./root}
+            total=$(cd "$dir" && go tool cover -func="$COVERAGE/coverage-${name//\//-}/coverage.out" | tail -n 1 | awk '{print $NF}')
+            echo "| $name | $total |"
           done
         } >> "$GITHUB_STEP_SUMMARY"
 
     - name: Upload code coverage to Coveralls for every module
-      if: matrix.go == '1.27.x'
       uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
-        # The coverage profiles from the seven test steps, in Go's format,
+        # The coverage profiles from the seven test jobs, in Go's format,
         # sent as one report.
-        files: coverage.out mongotest/coverage.out mongotestv2/coverage.out exporter/coverage.out mongotest/exporter/coverage.out mobyclient/coverage.out pgtest/coverage.out
+        files: >-
+          ${{ runner.temp }}/coverage/coverage-root/coverage.out
+          ${{ runner.temp }}/coverage/coverage-mongotest/coverage.out
+          ${{ runner.temp }}/coverage/coverage-mongotestv2/coverage.out
+          ${{ runner.temp }}/coverage/coverage-exporter/coverage.out
+          ${{ runner.temp }}/coverage/coverage-mongotest-exporter/coverage.out
+          ${{ runner.temp }}/coverage/coverage-mobyclient/coverage.out
+          ${{ runner.temp }}/coverage/coverage-pgtest/coverage.out
         format: golang
         # Pins the reporter this action downloads. Without it, the action
         # downloads the newest.
