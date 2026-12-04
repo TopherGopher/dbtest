@@ -168,7 +168,7 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 		return unexpectedStatus(http.MethodGet, path, resp.StatusCode)
 	}
 	if err := decodeReply(resp.Body, out); err != nil {
-		return decodeError(http.MethodGet, path, err)
+		return ctxErr(ctx, decodeError(http.MethodGet, path, err))
 	}
 	return nil
 }

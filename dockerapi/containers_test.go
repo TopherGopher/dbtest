@@ -7,10 +7,12 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tophergopher/dbtest/dockerclient"
 	"github.com/tophergopher/dbtest/dockermock"
 )
 
@@ -162,4 +164,18 @@ func TestContainerServerErrorSurfacesMessage(t *testing.T) {
 	assert.Equal(t, 500, se.StatusCode, "the status code is carried")
 	assert.Equal(t, "driver failed programming external connectivity", se.Message, "the daemon's message is carried verbatim")
 	assert.False(t, IsNotFound(err), "a 500 must never look like not found")
+}
+
+func TestContainerInspectContextEndsDuringTheReply(t *testing.T) {
+	fd, c := newImageClient(t)
+	fd.Handle("GET", "/containers/{id}/json", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"Id":"`)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := c.ContainerInspect(ctx, "abc")
+	assert.ErrorIs(t, err, context.DeadlineExceeded, "a reply the context cut short must return the context's error")
+	assert.NotErrorIs(t, err, dockerclient.ErrDaemonResponse, "a context that ended is not a bad reply from the daemon")
 }

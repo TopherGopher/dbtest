@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -205,6 +207,18 @@ func TestExecStartTruncatedFrame(t *testing.T) {
 	_, _, err := c.ExecStart(context.Background(), "e")
 	require.ErrorIs(t, err, ErrStream, "a stream cut mid-frame is a stream error")
 	assert.ErrorIs(t, err, io.ErrUnexpectedEOF, "the underlying cause is an unexpected EOF")
+}
+
+func TestExecStartDialFailureIsAConnectionFailure(t *testing.T) {
+	// The client speaks TLS and the server plain HTTP, so the handshake
+	// fails for a reason no sentinel names. Pinning the API version skips
+	// negotiation, so ExecStartTo goes straight to dialling.
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	c, err := New(WithHost("tcp://"+srv.Listener.Addr().String()), WithTLSConfig(&tls.Config{}), WithAPIVersion("1.44"))
+	require.NoError(t, err, "client construction")
+	_, _, err = c.ExecStart(context.Background(), "e")
+	assert.ErrorIs(t, err, ErrConnectionFailed, "a failed dial must match ErrConnectionFailed whatever the cause")
 }
 
 func TestExecStartNonUpgradeResponse(t *testing.T) {
