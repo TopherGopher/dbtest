@@ -1,8 +1,8 @@
 package mobyclient
 
 import (
+	"bytes"
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -35,6 +35,22 @@ func holdExecStream(t *testing.T, d *dockermock.Daemon) {
 	})
 }
 
+// within runs call, and fails the test if it has not returned after five
+// seconds, so a client that ignores its context fails instead of hanging.
+func within(t *testing.T, call func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		call()
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call did not return after its context ended")
+	}
+}
+
 func TestExecStartToReturnsWhenContextIsCancelled(t *testing.T) {
 	d, _ := newTestDaemon(t)
 	holdExecStream(t, d)
@@ -44,10 +60,9 @@ func TestExecStartToReturnsWhenContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	time.AfterFunc(100*time.Millisecond, cancel)
-	start := time.Now()
-	err = c.ExecStartTo(ctx, "exec-1", nil, nil)
-	assert.ErrorIs(t, err, context.Canceled, "a cancelled context must end ExecStartTo with the context's error")
-	assert.Less(t, time.Since(start), 2*time.Second, "ExecStartTo must not wait for the command to end")
+	var out bytes.Buffer
+	within(t, func() { err = c.ExecStartTo(ctx, "exec-1", &out, nil) })
+	assert.ErrorIs(t, err, context.Canceled, "a cancelled context must end ExecStartTo with the context's error, not a truncated success")
 }
 
 func TestExecReturnsWhenDeadlinePasses(t *testing.T) {
@@ -61,10 +76,8 @@ func TestExecReturnsWhenDeadlinePasses(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	start := time.Now()
-	_, err = c.Exec(ctx, "abc", "sleep", "60")
-	assert.True(t, errors.Is(err, context.DeadlineExceeded), "a passed deadline must end Exec with the context's error")
-	assert.Less(t, time.Since(start), 2*time.Second, "Exec must not wait for the command to end")
+	within(t, func() { _, err = c.Exec(ctx, "abc", "sleep", "60") })
+	assert.ErrorIs(t, err, context.DeadlineExceeded, "a passed deadline must end Exec with the context's error")
 }
 
 func TestExecStartToCutMidFrameIsAStreamError(t *testing.T) {

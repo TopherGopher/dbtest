@@ -2,7 +2,6 @@ package mobyclient
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -41,7 +40,7 @@ func TestImagePullFailureHoldsTheDaemonsMessageOnce(t *testing.T) {
 	err = c.ImagePull(context.Background(), "mongo:nope")
 	require.ErrorIs(t, err, dockerclient.ErrPull, "an error line in the stream must surface as a pull failure")
 	var pe *dockerclient.PullError
-	require.True(t, errors.As(err, &pe), "callers can extract the typed PullError")
+	require.ErrorAs(t, err, &pe, "callers can extract the typed PullError")
 	assert.Equal(t, "manifest for mongo:nope not found: manifest unknown", pe.Message, "the daemon's message is kept")
 	assert.NoError(t, pe.Err, "the message must not be held a second time as the cause")
 }

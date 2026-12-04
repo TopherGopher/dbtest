@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,7 +19,18 @@ func TestDemuxEmptyStream(t *testing.T) {
 	require.NoError(t, dockerclient.Demux(bytes.NewReader(nil), &out, &errOut), "an empty stream is a clean EOF")
 	assert.Empty(t, out.String(), "nothing on stdout")
 	assert.Empty(t, errOut.String(), "nothing on stderr")
+}
+
+func TestStreamErrorUnwrapsItsCause(t *testing.T) {
 	assert.ErrorIs(t, errors.Unwrap(&dockerclient.StreamError{Err: io.EOF}), io.EOF, "StreamError unwraps its cause")
+}
+
+func TestDemuxKeepsOnlyTheStartOfAHugeErrorFrame(t *testing.T) {
+	stream := append(dockermock.Frame(3, strings.Repeat("e", 1<<20)), dockermock.Frame(1, "after")...)
+	err := dockerclient.Demux(bytes.NewReader(stream), io.Discard, io.Discard)
+	var se *dockerclient.StreamError
+	require.ErrorAs(t, err, &se, "a daemon error frame is a stream error")
+	assert.Less(t, len(se.Problem), 100<<10, "the message must be capped, not the whole frame")
 }
 
 func TestDemuxSplitsStdoutFromStderr(t *testing.T) {

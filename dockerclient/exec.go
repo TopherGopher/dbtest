@@ -25,7 +25,7 @@ func WaitExecExit(ctx context.Context, c Client, execID string) (int, error) {
 		}
 		if time.Now().After(deadline) {
 			return 0, &StreamError{
-				Problem: "exec " + execID + " was still running " + execExitWait.String() + " after its output closed; the process may be detached from its stdio, check it with `docker exec` by hand",
+				Problem: "exec " + execID + " was still running " + execExitWait.String() + " after its output closed; the process may be detached from its stdio, list the container's processes with `docker top <container>`",
 				Err:     ErrExecUnfinished,
 			}
 		}

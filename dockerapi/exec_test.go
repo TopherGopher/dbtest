@@ -216,7 +216,9 @@ func TestExecStartDialFailureIsAConnectionFailure(t *testing.T) {
 	t.Cleanup(srv.Close)
 	c, err := New(WithHost("tcp://"+srv.Listener.Addr().String()), WithTLSConfig(&tls.Config{}), WithAPIVersion("1.44"))
 	require.NoError(t, err, "client construction")
-	_, _, err = c.ExecStart(context.Background(), "e")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, _, err = c.ExecStart(ctx, "e")
 	assert.ErrorIs(t, err, ErrConnectionFailed, "a failed dial must match ErrConnectionFailed whatever the cause")
 }
 

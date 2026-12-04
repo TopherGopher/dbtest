@@ -13,14 +13,19 @@ what to do if it affects you.
   and `mobyclient` each had a copy; both now call these. Nothing changes for
   a caller of either client.
 - **`mobyclient` no longer negotiates the API version inside `ExecCreate`.**
-  Docker's client always knows its version, so the branch never ran.
+  This removes dead code: Docker's client always knows its version.
+- **Release order:** `mobyclient` now calls `WriteTar`, `WaitExecExit` and
+  `Demux`, which the last root release lacks. Release the root first, and
+  raise `mobyclient`'s required root version, as the release steps in
+  `docs/project/contributing.md` already do.
 
-### Both Docker clients report four failures the same way
+### Both Docker clients report failures the same way
 
 - **A context that ends during a pull is the context's error in both clients,**
   so `errors.Is(err, context.DeadlineExceeded)` is true. `dockerapi` used to
-  report a failed pull, and advise checking the image name. It also returns
-  the context's error when the context ends while it reads a JSON reply.
+  report a failed pull, and advise checking the image name. `dockerapi` also
+  returns the context's error now when the context ends while it reads a
+  JSON reply.
 - **A failed `mobyclient` pull holds the daemon's message once,** in
   `PullError.Message`. Before, `Error()` printed it twice.
 - **`dockerclient.Demux(r, stdout, stderr)` reads the daemon's multiplexed
@@ -31,16 +36,29 @@ what to do if it affects you.
 - **`dockerapi` reports a failed dial when starting an exec as
   `dockerclient.ErrConnectionFailed`,** whatever the cause. Before, a cause
   such as a TLS handshake against a plain HTTP port matched no sentinel.
+- **`ErrStream` now reads "stream failed" and no longer says "exec",** since
+  `Demux` also reads container logs. Match it with `errors.Is`, not by its
+  text.
+- **A daemon error frame in a stream is cut to 64 KiB** in the error message.
+
+### `Conformance` checks a failed pull and a command's result
+
 - **`dockerclienttest.Conformance` checks a failed pull, and the output and
-  exit code of a command.** A `dockermock.Fake` it runs against needs
-  `PullFunc` and `ExecFunc` set to `dockerclienttest.TestPullFunc` and
-  `dockerclienttest.TestExecFunc`. A factory that does not set them now
-  fails the suite.
+  exit code of a command.** If you run it against your own implementation
+  with a `dockermock.Fake` behind it, set the Fake's `PullFunc` and
+  `ExecFunc` to `dockerclienttest.TestPullFunc` and
+  `dockerclienttest.TestExecFunc`, as the `dockerclienttest` package doc
+  shows. Without them the suite fails.
 
 ### A `dockermock.Fake` hook may call the Fake
 
-- **`ExecFunc` and `Processes` now run without the Fake's lock,** so a hook
-  can call `Containers()` or another method. Before, it deadlocked.
+- **`ExecFunc` and `Processes`, the hook fields a test sets on a `Fake` to
+  decide what a command or a process list reports, now run without the
+  Fake's lock,** so a hook can call `Containers()` or another method. Before,
+  it deadlocked. `CopyArchiveToContainer` also reads the caller's archive
+  without the lock now.
+- **A `Fake` keeps its own copy of the config and files it is given,** and
+  `Containers()` hands back copies that share nothing with it.
 - **Set a `Fake`'s fields before first use.** Changing one, such as `Health`,
   while the code under test runs is a data race. The `Fake` doc now says so.
 
@@ -50,8 +68,8 @@ what to do if it affects you.
   matches `dockerclient.ErrConflict`,** and creates no container.
 - **`ExecCreate`, and so `Exec`, in a container that is not running returns
   an error that matches `dockerclient.ErrConflict`.** A container the Fake
-  created is not running until `ContainerStart`, so a test that ran `Exec`
-  without starting the container must now start it first.
+  created is not running until `ContainerStart`. If a test calls `Exec` on a
+  `Fake` container it never started, call `ContainerStart` first.
 - **Every method that takes a container id also takes its name.**
 - **Every method that takes a context returns the context's error, and
   changes nothing, when the context is cancelled or past its deadline.**

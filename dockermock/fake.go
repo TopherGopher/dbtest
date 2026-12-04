@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,6 +79,7 @@ type ContainerState struct {
 // contents are copied too: a test is free to modify what it was handed.
 func (s ContainerState) clone() ContainerState {
 	out := s
+	out.Config = cloneConfig(s.Config)
 	out.Ports = make(map[string][]dockerclient.PortBinding, len(s.Ports))
 	for k, v := range s.Ports {
 		out.Ports[k] = append([]dockerclient.PortBinding(nil), v...)
@@ -86,6 +89,27 @@ func (s ContainerState) clone() ContainerState {
 		out.Files[k] = append([]byte(nil), v...)
 	}
 	return out
+}
+
+// cloneConfig returns a ContainerConfig that shares no slice, map or pointer
+// with cfg.
+func cloneConfig(cfg dockerclient.ContainerConfig) dockerclient.ContainerConfig {
+	cfg.Cmd = slices.Clone(cfg.Cmd)
+	cfg.Env = slices.Clone(cfg.Env)
+	cfg.Labels = maps.Clone(cfg.Labels)
+	cfg.ExposedPorts = maps.Clone(cfg.ExposedPorts)
+	if cfg.HostConfig != nil {
+		host := *cfg.HostConfig
+		host.Volumes = slices.Clone(host.Volumes)
+		if cfg.HostConfig.PortBindings != nil {
+			host.PortBindings = make(map[string][]dockerclient.PortBinding, len(cfg.HostConfig.PortBindings))
+			for port, bindings := range cfg.HostConfig.PortBindings {
+				host.PortBindings[port] = slices.Clone(bindings)
+			}
+		}
+		cfg.HostConfig = &host
+	}
+	return cfg
 }
 
 type fakeContainer struct {
@@ -251,7 +275,7 @@ func (f *Fake) ContainerCreate(ctx context.Context, name string, cfg dockerclien
 		mode = cfg.HostConfig.NetworkMode
 	}
 	f.containers[id] = &fakeContainer{networkMode: mode, state: ContainerState{
-		ID: id, Name: "/" + name, Config: cfg, Ports: ports, Files: map[string][]byte{},
+		ID: id, Name: "/" + name, Config: cloneConfig(cfg), Ports: ports, Files: map[string][]byte{},
 	}}
 	return id, nil, nil
 }
@@ -330,7 +354,7 @@ func (f *Fake) ContainerInspect(ctx context.Context, id string) (dockerclient.Co
 		ID:              c.state.ID,
 		Name:            c.state.Name,
 		State:           state,
-		Config:          dockerclient.InspectedConfig{Image: c.state.Config.Image, Labels: c.state.Config.Labels},
+		Config:          dockerclient.InspectedConfig{Image: c.state.Config.Image, Labels: maps.Clone(c.state.Config.Labels)},
 		NetworkSettings: dockerclient.NetworkSettings{Ports: c.state.Ports, Networks: c.networks()},
 	}, nil
 }
@@ -427,7 +451,7 @@ func (f *Fake) CopyToContainer(ctx context.Context, id, destDir string, files []
 		return err
 	}
 	for _, file := range files {
-		c.state.Files[strings.TrimSuffix(destDir, "/")+"/"+file.Name] = file.Content
+		c.state.Files[strings.TrimSuffix(destDir, "/")+"/"+file.Name] = slices.Clone(file.Content)
 	}
 	return nil
 }
@@ -441,26 +465,41 @@ func (f *Fake) CopyArchiveToContainer(ctx context.Context, id, destDir string, a
 		return dockerclient.InvalidArgument("archive", "", "no tar stream was given",
 			"Pass an io.Reader that yields a tar archive")
 	}
+	// Read the caller's archive before locking, so that a slow reader, or one
+	// that calls the Fake, cannot stall or deadlock it.
+	files, err := readArchive(archive)
+	if err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, err := f.container(ctx, id, "PUT", "/containers/"+id+"/archive")
 	if err != nil {
 		return err
 	}
+	for name, body := range files {
+		c.state.Files[strings.TrimSuffix(destDir, "/")+"/"+name] = body
+	}
+	return nil
+}
+
+// readArchive reads a tar stream into file contents keyed by entry name.
+func readArchive(archive io.Reader) (map[string][]byte, error) {
+	files := map[string][]byte{}
 	tr := tar.NewReader(archive)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return nil
+			return files, nil
 		}
 		if err != nil {
-			return &dockerclient.StreamError{Problem: "reading the tar archive", Err: err}
+			return nil, &dockerclient.StreamError{Problem: "reading the tar archive", Err: err}
 		}
 		body, err := io.ReadAll(tr)
 		if err != nil {
-			return &dockerclient.StreamError{Problem: "reading tar entry " + hdr.Name, Err: err}
+			return nil, &dockerclient.StreamError{Problem: "reading tar entry " + hdr.Name, Err: err}
 		}
-		c.state.Files[strings.TrimSuffix(destDir, "/")+"/"+hdr.Name] = body
+		files[hdr.Name] = body
 	}
 }
 

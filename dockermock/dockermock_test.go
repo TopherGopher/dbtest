@@ -3,6 +3,7 @@ package dockermock_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"strconv"
 	"testing"
@@ -368,4 +369,64 @@ func TestFakeHooksMayCallBackIntoTheFake(t *testing.T) {
 		require.NoError(t, err, "top")
 		assert.Equal(t, [][]string{{"1", "mongod"}}, top.Processes, "the hook's rows must come back")
 	})
+}
+
+func TestFakeNameIsFreeAgainAfterRemove(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	cfg := dockerclient.ContainerConfig{Image: "mongo:8"}
+	id, _, err := f.ContainerCreate(ctx, "web", cfg)
+	require.NoError(t, err, "create")
+	require.NoError(t, f.ContainerRemove(ctx, id, dockerclient.RemoveOptions{}), "remove")
+
+	_, _, err = f.ContainerCreate(ctx, "web", cfg)
+	assert.NoError(t, err, "a removed container's name must be free to use again")
+}
+
+func TestFakeRefusedExecLeavesNoExecBehind(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	_, err = f.ExecCreate(ctx, id, dockerclient.ExecConfig{Cmd: []string{"true"}})
+	require.ErrorIs(t, err, dockerclient.ErrConflict, "an exec in a stopped container is refused")
+
+	_, err = f.ExecInspect(ctx, "exec00000002")
+	assert.ErrorIs(t, err, dockerclient.ErrNotFound, "the refused exec must not exist")
+}
+
+func TestFakeKeepsNothingTheCallerCanChange(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	cfg := dockerclient.ContainerConfig{Image: "mongo:8", Cmd: []string{"--a"}, Labels: map[string]string{"k": "v"}}
+	id, _, err := f.ContainerCreate(ctx, "", cfg)
+	require.NoError(t, err, "create")
+	content := []byte("body")
+	require.NoError(t, f.CopyToContainer(ctx, id, "/tmp", []dockerclient.File{{Name: "a", Content: content}}), "copy")
+
+	cfg.Cmd[0], cfg.Labels["k"], content[0] = "--changed", "changed", 'X'
+	got := f.Containers()[0]
+	assert.Equal(t, []string{"--a"}, got.Config.Cmd, "changing the caller's Cmd must not change the container")
+	assert.Equal(t, "v", got.Config.Labels["k"], "changing the caller's Labels must not change the container")
+	assert.Equal(t, "body", string(got.Files["/tmp/a"]), "changing the caller's file content must not change the container")
+}
+
+func TestFakeArchiveReaderMayCallTheFake(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	pr, pw := io.Pipe()
+	go func() {
+		_ = f.Containers() // a producer that calls the Fake while the Fake reads it
+		pw.Close()
+	}()
+	done := make(chan error, 1)
+	go func() { done <- f.CopyArchiveToContainer(ctx, id, "/tmp", pr) }()
+	select {
+	case err := <-done:
+		assert.NoError(t, err, "an empty archive is accepted")
+	case <-time.After(5 * time.Second):
+		t.Fatal("CopyArchiveToContainer did not return: it holds the Fake's lock while it reads the archive")
+	}
 }

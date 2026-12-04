@@ -37,23 +37,24 @@ const (
 	TestContainerErrLog = "about to fork child process\n"
 )
 
-// What a command run in a container of TestImage reports, and a pull that
-// fails. The suite cannot set them through the client, so the double is told:
-// a dockermock.Fake takes TestPullFunc as its PullFunc and TestExecFunc as
-// its ExecFunc.
 const (
-	// TestFailingImage is an image whose pull the daemon reports as failed.
+	// TestFailingImage is an image whose pull TestPullFunc fails.
 	TestFailingImage = "mongo:no-such-tag"
-	// TestFailingCommand is a command that exits with TestFailingExitCode.
+	// TestFailingCommand is a command that TestExecFunc fails with
+	// TestFailingExitCode.
 	TestFailingCommand = "false"
 	// TestFailingExitCode is the exit code of TestFailingCommand.
 	TestFailingExitCode = 1
-	// TestExecStdout and TestExecStderr are what any other command writes.
+	// TestExecStdout is what TestExecFunc has any other command write to
+	// stdout.
 	TestExecStdout = "hello\n"
+	// TestExecStderr is what TestExecFunc has any other command write to
+	// stderr.
 	TestExecStderr = "a warning\n"
 )
 
-// TestPullFunc is the PullFunc a dockermock.Fake needs for the suite: it
+// TestPullFunc is the PullFunc a dockermock.Fake needs for the suite. The
+// suite cannot make a pull fail through the client, so the Fake is told: it
 // fails a pull of TestFailingImage the way a registry's refusal does.
 func TestPullFunc(ref string) error {
 	if ref != TestFailingImage {
@@ -62,8 +63,11 @@ func TestPullFunc(ref string) error {
 	return &dockerclient.PullError{Ref: ref, Message: "manifest for " + ref + " not found: manifest unknown"}
 }
 
-// TestExecFunc is the ExecFunc a dockermock.Fake needs for the suite.
-func TestExecFunc(containerID string, cmd []string) dockerclient.ExecResult {
+// TestExecFunc is the ExecFunc a dockermock.Fake needs for the suite. The
+// suite cannot set a command's output through the client, so the Fake is
+// told: TestFailingCommand exits with TestFailingExitCode, and any other
+// command writes TestExecStdout and TestExecStderr and exits 0.
+func TestExecFunc(_ string, cmd []string) dockerclient.ExecResult {
 	if len(cmd) > 0 && cmd[0] == TestFailingCommand {
 		return dockerclient.ExecResult{ExitCode: TestFailingExitCode}
 	}

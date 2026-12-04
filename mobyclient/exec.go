@@ -38,7 +38,8 @@ func (c *Client) ExecCreate(ctx context.Context, containerID string, cfg dockerc
 
 // ExecStartTo runs a created exec instance, writing its stdout and stderr
 // into the given writers as the process produces them. Either writer may be
-// nil to discard that stream.
+// nil to discard that stream. It returns the context's error when the context
+// ends, and the command may keep running in the container.
 func (c *Client) ExecStartTo(ctx context.Context, execID string, stdout, stderr io.Writer) error {
 	execID, err := dockerclient.CheckID("exec", execID)
 	if err != nil {
@@ -59,14 +60,10 @@ func (c *Client) ExecStartTo(ctx context.Context, execID string, stdout, stderr 
 	// ctx ends to unblock the read.
 	stop := context.AfterFunc(ctx, func() { attached.Close() })
 	defer stop()
-	return ctxErr(ctx, dockerclient.Demux(attached.Reader, stdout, stderr))
-}
-
-// ctxErr returns the context's error in place of err when the context has
-// ended, because a read that fails after ctx closed the connection reports
-// the closed connection, not why it was closed.
-func ctxErr(ctx context.Context, err error) error {
-	if err != nil && ctx.Err() != nil {
+	err = dockerclient.Demux(attached.Reader, stdout, stderr)
+	// The forced close can end the stream as a clean EOF, which would pass
+	// truncated output off as complete.
+	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	return err
