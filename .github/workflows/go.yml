@@ -10,10 +10,18 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its running run. A run on main is
+# keyed by its commit, so it is never cancelled: a finished run on main is the
+# record of whether a commit passed, which the release workflow reads.
+concurrency:
+  group: go-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
     - name: Check out code into the Go module directory
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,7 +46,7 @@ jobs:
     # same toolchain line in every go.mod file.
     - name: Check every module pins the Go that CI installs
       run: |
-        for dir in . mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
+        for dir in . .github/tools mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
           want=$(awk '$1 == "toolchain" { print $2 }' "$dir/go.mod")
           got=$(cd "$dir" && go env GOVERSION)
           echo "$dir: go.mod pins ${want:-nothing}, CI runs $got"
@@ -119,6 +127,36 @@ jobs:
         go vet -v ./...
         go build -v ./...
 
+  # Reports known vulnerabilities in the code each module calls. It is a job
+  # of its own, so that a new advisory shows on every pull request without
+  # being a check a merge must wait for. govulncheck exits 3 when the code
+  # calls a vulnerable function, which fails the step; a vulnerability the
+  # code only imports does not. It is run through the tools module, whose
+  # go.mod pins it, and checks each module with -C.
+  vulnerabilities:
+    name: Vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    # Every module is checked even after one fails, and the step then fails.
+    - name: Check every module for known vulnerabilities
+      run: |
+        failed=0
+        for dir in . mongotest mongotestv2 exporter mongotest/exporter mobyclient pgtest; do
+          echo "== $dir"
+          (cd .github/tools && go tool govulncheck -C "$GITHUB_WORKSPACE/$dir" ./...) || failed=1
+        done
+        exit "$failed"
+
   # Checks that a start reaches mongod in each setup CI commonly runs tests
   # in: sibling containers, the host network, Docker-in-Docker and a daemon
   # over TCP. The test job runs on the daemon's own machine, so it cannot
@@ -127,6 +165,8 @@ jobs:
   reach:
     name: Reach mongod (${{ matrix.setup }})
     runs-on: ubuntu-latest
+    # A start may pull an image, which can take up to 9 minutes.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -148,9 +188,54 @@ jobs:
         SETUP: ${{ matrix.setup }}
       run: .github/reach-setups.sh "$SETUP"
 
+  # Runs the mongod package's integration tests once for each MongoDB release
+  # dbtest supports, 4.4 and newer, with the image for that version. The
+  # images come from this repository's copies on ghcr.io, which the Copy
+  # images workflow keeps; before a version's copy exists, a pull moves on to
+  # Docker Hub. Keep the versions in step with the copy workflow's matrix and
+  # pull.CopiedImages.
+  mongod-versions:
+    name: mongod (MongoDB ${{ matrix.mongo }})
+    runs-on: ubuntu-latest
+    # One go test of up to 30 minutes, after a pull that may wait 25.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mongo: ['4.4', '5.0', '6.0', '7.0', '8.0', '8.3', '9.0']
+    env:
+      DBTEST_PULL_TIMEOUT: 25m
+      MONGOTEST_IMAGES: ghcr.io/tophergopher/dbtest/library/mongo:${{ matrix.mongo }},docker.io/library/mongo:${{ matrix.mongo }},public.ecr.aws/docker/library/mongo:${{ matrix.mongo }}
+    steps:
+    - name: Check out code into the Go module directory
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # No later step pushes, so the token need not stay in the git config.
+        persist-credentials: false
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    - name: Get dependencies
+      run: go mod download
+    # Only a test whose name starts with TestIntegration starts a container,
+    # and only one that names no image and no version follows this job's
+    # version. A test that names its own image or version runs the same image
+    # in every job, so -skip leaves out each one whose name has a part listed
+    # there; the test job runs them. A test that names its image and is
+    # missing from the -skip list only costs extra pulls.
+    - name: Test mongod
+      run: |
+        go test -race -shuffle=on -timeout=30m -run '^TestIntegration' \
+          -skip 'WellKnownImagesStart|AtlasLocal|WithAuthIsEnforced|AReplicaSetWithAuth|DataOnANamedVolume|AStartInAContainer|ContainersStartedTogether|ImageDoesNotExist|LegacyShell' \
+          ./mongod/
+
   test:
     name: Test (Go ${{ matrix.go || 'pinned in go.mod' }})
     runs-on: ubuntu-latest
+    # One step may wait 25 minutes on an image pull, as DBTEST_PULL_TIMEOUT
+    # below allows.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -186,7 +271,11 @@ jobs:
         # which changes only when a reviewed change edits that line.
         go-version: ${{ matrix.go }}
         go-version-file: go.mod
+    # Its outcome is success only if the checkout and Go setup before it
+    # passed, because a step after a failure is skipped. The test steps below
+    # that run after a failure check it.
     - name: Get dependencies
+      id: deps
       run: go mod download
 
     # The tests of the reaper, which removes containers when a test run is
@@ -220,29 +309,39 @@ jobs:
           coverage.out helpers.out > merged.out
         mv merged.out coverage.out
 
+    # Each module's test step runs even when an earlier one failed, so one
+    # failing module does not hide the rest. A cancelled run, or a failed
+    # setup, still stops them. The coverage steps at the end have no such
+    # condition, so any failure skips them.
     - name: Test mongotest
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./mongotest
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test mongotestv2
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./mongotestv2
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     # mobyclient's conformance and benchmark suites are the same ones
     # dockerapi runs.
     - name: Test mobyclient
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./mobyclient
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test exporter
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./exporter
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test the exporter's old path
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./mongotest/exporter
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     - name: Test pgtest
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       working-directory: ./pgtest
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 

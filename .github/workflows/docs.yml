@@ -46,6 +46,7 @@ jobs:
   build:
     name: Build site
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Actions are pinned to a commit, because a tag can be moved to point
       # at different code after it has been reviewed. Dependabot keeps the
@@ -88,6 +89,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write

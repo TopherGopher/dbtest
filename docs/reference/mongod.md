@@ -181,10 +181,10 @@ image is on several registries:
 
 The copies on ghcr.io, under `ghcr.io/tophergopher/dbtest`, are of every image
 the packages pull by default or this project's tests use: `mongo` at `8.0`,
-`8`, `7.0`, `6.0` and `4.4`, the `8.0-ubi9` community and enterprise servers,
-and Atlas Local `8.0`. ghcr.io is asked only for those. A pull asks each
-registry once, in a random order, then again in a new order, until one
-provides the image or the pull timeout ends. Each wait between rounds is
+`8`, `9.0`, `8.3`, `7.0`, `6.0`, `5.0` and `4.4`, the `8.0-ubi9` community and
+enterprise servers, and Atlas Local `8.0`. ghcr.io is asked only for those. A
+pull asks each registry once, in a random order, then again in a new order,
+until one provides the image or the pull timeout ends. Each wait between rounds is
 random, under a limit that starts at two seconds and doubles each round, up to
 two minutes.
 `WithPullInOrder` asks them in a fixed order instead: the registry the image

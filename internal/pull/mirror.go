@@ -34,8 +34,11 @@ var OfficialImages = HubMirror("library", "public.ecr.aws/docker")
 var CopiedImages = []string{
 	"library/mongo:8.0",
 	"library/mongo:8",
+	"library/mongo:9.0",
+	"library/mongo:8.3",
 	"library/mongo:7.0",
 	"library/mongo:6.0",
+	"library/mongo:5.0",
 	"library/mongo:4.4",
 	"mongodb/mongodb-community-server:8.0-ubi9",
 	"mongodb/mongodb-community-server:8.0-ubi9-slim",
