@@ -243,6 +243,18 @@ func TestAnEmptyNameIsRefused(t *testing.T) {
 	}
 }
 
+func TestAFieldNameWithACommaIsRefused(t *testing.T) {
+	var out bytes.Buffer
+	start := time.Now()
+
+	_, err := exporter.New(unreachable, "app", "people").WriteCSV(context.Background(), &out, []string{"name", "a,b"})
+
+	assert.ErrorIs(t, err, exporter.ErrCommaInFieldName, "the caller can tell why the export was refused")
+	assert.ErrorIs(t, err, exporter.ErrExport, "every failed export matches the sentinel")
+	assert.Zero(t, out.Len(), "nothing is written")
+	assert.Less(t, time.Since(start), 500*time.Millisecond, "before anything is dialled")
+}
+
 func TestIntegrationACollectionThatDoesNotExistIsAnExportError(t *testing.T) {
 	uri := seeded(t)
 
