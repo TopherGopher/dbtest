@@ -5,6 +5,13 @@ what to do if it affects you.
 
 ## Unreleased
 
+### pgtest.Attach gives up on a silent server
+
+- **`pgtest.Attach` gives up on a server that does not answer after 30
+  seconds,** where it used to wait 2 minutes. A `connect_timeout` in the URI,
+  or `PGCONNECT_TIMEOUT`, replaces the 30 seconds, and a deadline on `ctx`
+  still ends the wait sooner.
+
 ### pgtest names the `PG*` variable that breaks a start
 
 - **`pgtest.Start` and `Run` return `ErrInvalidEnvironment` when a `PG*`

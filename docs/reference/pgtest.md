@@ -126,6 +126,10 @@ so an unset `DATABASE_URL` would point the tests at whatever server those
 name. pgx still fills in anything a URI leaves out, such as the password,
 from those variables, `~/.pgpass` and `pg_service.conf`, as libpq does.
 
+A server that does not answer ends each attempt after 30 seconds, the same
+wait as `mongotest.Attach`. Set `connect_timeout` in the URI, or
+`PGCONNECT_TIMEOUT`, to change it, or give `ctx` a deadline to end it sooner.
+
 For `DatabaseFor`, the role in the URI needs the `CREATEDB` privilege, and
 the server must be PostgreSQL 13 or later.
 
