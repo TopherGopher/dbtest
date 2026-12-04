@@ -62,6 +62,19 @@ func TestReapRunningContainersRemovesWhatIsStillUp(t *testing.T) {
 	assert.NoError(t, mongod.ReapRunningContainers(context.Background()), "a reap with nothing to do is fine")
 }
 
+func TestReapRunningContainersWithAnEndedContextStillRemoves(t *testing.T) {
+	m, _ := readyMock(t)
+	m.ContainerRemoveFunc = func(ctx context.Context, _ string, _ dockerclient.RemoveOptions) error { return ctx.Err() }
+	c := mustStart(t, m, mongod.DefaultOptions())
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	require.NoError(t, mongod.ReapRunningContainers(ended), "a shutdown can pass a context a signal has cancelled")
+
+	assert.Len(t, m.CallsTo("ContainerRemove"), 1, "the container nobody stopped is removed")
+	assert.NotContains(t, reaper.Names(), c.Name(), "and no longer registered")
+}
+
 func TestReapRunningContainersReportsWhatItCouldNotRemove(t *testing.T) {
 	m, _ := readyMock(t)
 	refused := errors.New("the daemon refused")

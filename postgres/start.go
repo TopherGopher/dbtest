@@ -95,11 +95,17 @@ func PullImage(ctx context.Context, opts Options) error {
 // ReapRunningContainers removes every container dbtest started in this
 // process that has not been stopped, MongoDB's included. Call it after m.Run
 // in TestMain so a run leaves nothing behind. After [DisableSignalHandler],
-// it is the only thing that removes a container nobody stopped.
+// it is the only thing that removes a container nobody stopped. If ctx has
+// already ended, it still tries for up to 30 seconds, so a shutdown can pass
+// a context that a signal has cancelled.
 //
 // Every removal is attempted, even if one fails. The error matches [ErrReap],
 // and is a [ReapError] with an entry for each container that is still there.
-func ReapRunningContainers(ctx context.Context) error { return reaper.Reap(ctx) }
+func ReapRunningContainers(ctx context.Context) error {
+	ctx, cancel := container.RemovalContext(ctx)
+	defer cancel()
+	return reaper.Reap(ctx)
+}
 
 // DisableSignalHandler stops dbtest from removing containers on SIGINT or
 // SIGTERM and then ending the process, which would skip a program's own

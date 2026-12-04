@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/internal/reaper"
 	"github.com/tophergopher/dbtest/postgres"
 )
 
@@ -184,6 +185,19 @@ func TestReapRunningContainersRemovesWhatIsStillUp(t *testing.T) {
 	removes := m.CallsTo("ContainerRemove")
 	require.Len(t, removes, 1, "the running container is removed, once")
 	assert.Equal(t, c.ID(), removes[0].Args[0], "by its id")
+}
+
+func TestReapRunningContainersWithAnEndedContextStillRemoves(t *testing.T) {
+	m, _ := readyMock(t)
+	m.ContainerRemoveFunc = func(ctx context.Context, _ string, _ dockerclient.RemoveOptions) error { return ctx.Err() }
+	c := mustStart(t, m, postgres.DefaultOptions())
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	require.NoError(t, postgres.ReapRunningContainers(ended), "a shutdown can pass a context a signal has cancelled")
+
+	assert.Len(t, m.CallsTo("ContainerRemove"), 1, "the container nobody stopped is removed")
+	assert.NotContains(t, reaper.Names(), c.Name(), "and no longer registered")
 }
 
 func TestPrintingAContainerHidesThePassword(t *testing.T) {

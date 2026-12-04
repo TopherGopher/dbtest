@@ -33,6 +33,10 @@ var ErrReap = errors.New("one or more teardowns failed")
 // errPanicked is why a teardown that panicked failed.
 var errPanicked = errors.New("the teardown panicked")
 
+// errExited is why a teardown that ended its goroutine without returning
+// failed.
+var errExited = errors.New("the teardown ended its goroutine without returning, as t.FailNow does")
+
 // Handle identifies one registration. Handles are never reused.
 type Handle int64
 
@@ -118,13 +122,14 @@ func Names() []string {
 // The teardowns run at the same time, so a stuck one cannot use up the time
 // the others need. Reap returns when ctx ends, even if a teardown ignores
 // ctx; that teardown keeps running in the background. The error is a
-// [ReapError] naming each failure, including a panic and a teardown that had
+// [ReapError] naming each failure, including a panic, a teardown that ended
+// its goroutine without returning, and a teardown that had
 // not finished. A failed teardown is not kept for a second attempt.
 func Reap(ctx context.Context) error {
 	entries := takeEntries()
 	outcomes := make(chan outcome, len(entries))
 	for i, e := range entries {
-		go func() { outcomes <- outcome{i, tearDown(ctx, e)} }()
+		go tearDownInto(ctx, i, e, outcomes)
 	}
 	failures := collect(ctx, entries, outcomes)
 	failures = slices.DeleteFunc(failures, func(f *TeardownError) bool { return f == nil })
@@ -177,6 +182,15 @@ func drain(outcomes <-chan outcome, record func(outcome)) {
 			return
 		}
 	}
+}
+
+// tearDownInto runs one teardown and sends its outcome. The send is deferred
+// because a teardown can end its goroutine with runtime.Goexit, as a logger
+// calling t.FailNow does, and Reap would then wait for it for ever.
+func tearDownInto(ctx context.Context, index int, e entry, outcomes chan<- outcome) {
+	o := outcome{index, &TeardownError{Name: e.name, Err: errExited, handle: e.handle, log: e.log}}
+	defer func() { outcomes <- o }()
+	o.failed = tearDown(ctx, e)
 }
 
 // tearDown runs one teardown that takeEntries handed out, and returns its

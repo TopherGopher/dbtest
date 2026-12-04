@@ -112,8 +112,10 @@ func PullImage(ctx context.Context, opts Options) error {
 
 // ReapRunningContainers removes every container this module started in this
 // process that has not been stopped, PostgreSQL's included. Call it after
-// m.Run in TestMain so a run leaves nothing behind. After [DisableSignalHandler], it is the only
-// thing that removes a container nobody stopped.
+// m.Run in TestMain so a run leaves nothing behind. After
+// [DisableSignalHandler], it is the only thing that removes a container
+// nobody stopped. If ctx has already ended, it still tries for up to 30
+// seconds, so a shutdown can pass a context that a signal has cancelled.
 //
 // Every removal is attempted, all at the same time, even if one fails. The
 // error matches [ErrReap], and is a [ReapError] with an entry for each
@@ -125,7 +127,11 @@ func PullImage(ctx context.Context, opts Options) error {
 //			log.Printf("remove %s by hand: %v", failed.Name, failed.Err)
 //		}
 //	}
-func ReapRunningContainers(ctx context.Context) error { return reaper.Reap(ctx) }
+func ReapRunningContainers(ctx context.Context) error {
+	ctx, cancel := container.RemovalContext(ctx)
+	defer cancel()
+	return reaper.Reap(ctx)
+}
 
 // DisableSignalHandler stops this module from removing containers on
 // SIGINT or SIGTERM and then ending the process, which would skip a

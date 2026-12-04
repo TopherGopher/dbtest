@@ -130,15 +130,15 @@ func (c *Container) forget() {
 // If ctx has already ended, Stop still tries for up to cleanupTimeout, so a
 // test's cleanup can pass the test's context.
 func (c *Container) Stop(ctx context.Context) error {
-	ctx, cancel := removalContext(ctx)
+	ctx, cancel := RemovalContext(ctx)
 	defer cancel()
 	return c.stop(ctx)
 }
 
-// removalContext returns ctx, or one with a deadline of its own if ctx has
+// RemovalContext returns ctx, or one with a deadline of its own if ctx has
 // already ended. A test's context ends before its cleanups run, and a Stop
 // that gave up there would leave the container running behind a green test.
-func removalContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func RemovalContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if ctx.Err() == nil {
 		return ctx, func() {}
 	}
