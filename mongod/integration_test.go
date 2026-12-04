@@ -178,7 +178,8 @@ func TestIntegrationMongodIsReallyServing(t *testing.T) {
 		"mongod answers the first command")
 }
 
-// Serial: closedPort frees its port first, so a parallel test could take it.
+// Serial: closedPort frees the port before Start uses it, so a parallel test
+// could take it.
 func TestIntegrationWithPortPublishesExactlyThere(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)

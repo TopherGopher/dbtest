@@ -298,12 +298,11 @@ jobs:
         # line.
         go-version: ${{ matrix.go }}
         check-latest: true
-        # Each job keeps a cache of its own, keyed by the go.sum and go.mod
-        # of the module it tests. A job saves a cache only if none has its
-        # key, so a key shared with a job that builds less would keep the
-        # poorer cache. The other jobs hash the root go.sum alone, so the
-        # go.mod is what gives the root module's job a key of its own, and it
-        # tells apart two modules whose go.sum files are the same.
+        # Keys each job's cache on its own module's go.sum and go.mod. A
+        # cache is saved only under a new key, so jobs that shared one would
+        # keep whichever saved first. The go.mod separates the root module
+        # from the workflow's other jobs, which key on the root go.sum, and
+        # separates modules whose go.sum files match.
         cache-dependency-path: |
           ${{ steps.module.outputs.dir }}/go.sum
           ${{ steps.module.outputs.dir }}/go.mod
@@ -354,7 +353,7 @@ jobs:
       run: go test -v -race -shuffle=on -timeout=30m -covermode atomic -coverpkg=./... -coverprofile=coverage.out ./...
 
     # Coverage is reported once, by the coverage job, from the Go 1.27.x
-    # legs.
+    # jobs.
     - name: Keep the module's coverage
       if: matrix.go == '1.27.x'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -16,7 +16,7 @@ if [ $# -lt 2 ] || [ $# -gt 3 ] || { [ $# -eq 3 ] && [ "$1" != clients ]; }; the
 	echo "usage: bench.sh clients OUT [root|mobyclient], or bench.sh start OUT" >&2
 	exit 2
 fi
-out=$2 module=${3:-all}
+out=$2 module=${3-all}
 mkdir -p "$out"
 
 # -p=1 runs one package at a time, so packages do not slow each other down.

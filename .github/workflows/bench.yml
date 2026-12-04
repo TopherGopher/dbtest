@@ -2,9 +2,9 @@ name: Benchmarks
 
 # Runs the benchmarks on every push to main and every pull request, and
 # writes the results to the run's summary page. On a pull request it also
-# benchmarks the base branch and compares the two: allocations, which do not
-# depend on the machine, in jobs that run at once, and times, which need one
-# runner, in a job of their own.
+# benchmarks the base branch and compares the two. Allocations do not depend
+# on the machine, so they are measured in parallel jobs. Times do, so they
+# are measured on one runner.
 #
 # Run the same benchmarks by hand with .github/scripts/bench.sh, and compare
 # two results with go tool benchstat from .github/tools.
@@ -33,17 +33,16 @@ jobs:
   # benchmarked in three kinds of job, so that each waits only for what it
   # needs:
   #
-  # - clients-allocs: one job for each module and, on a pull request, for each
-  #   of this commit and the base branch, all at once, each on a runner of its
-  #   own. Allocations per operation do not depend on the machine, so the
-  #   runners need not be the same.
+  # - clients-allocs: one job per module and commit: this commit and, on a
+  #   pull request, the base branch. Allocations do not depend on the
+  #   machine, so each job can use its own runner.
   # - clients: reads their results and fails if a benchmark allocates more.
-  # - clients-timing: times need one runner, because times from different
-  #   runners cannot be compared, so it runs every module and the base branch
-  #   one after another, and writes the time tables.
+  # - clients-timing: runs every module, and the base branch, on one runner,
+  #   since times from different runners cannot be compared, and writes the
+  #   time tables.
   #
   # Each job checks out the repository at the commit under test. On a pull
-  # request that is the merge commit, whose first parent is the base branch.
+  # request that is the merge commit.
   clients-allocs:
     name: Docker clients allocations (${{ matrix.module }}, ${{ matrix.ref }})
     runs-on: ubuntu-latest
@@ -70,8 +69,14 @@ jobs:
 
     # The base branch is the first parent of the merge commit, and is run
     # with this commit's script.
+    #
+    # A benchmark's name ends in the number of CPUs Go uses, and the check
+    # compares benchmarks by name, skipping a name only one side has.
+    # GOMAXPROCS fixes that number, so two runners with different CPU counts
+    # still give the same names.
     - name: Benchmark ${{ matrix.ref }}
       env:
+        GOMAXPROCS: 4
         MODULE: ${{ matrix.module }}
         REF: ${{ matrix.ref }}
       run: |
