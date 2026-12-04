@@ -72,7 +72,21 @@ func (c *Client) ExecStartTo(ctx context.Context, execID string, stdout, stderr 
 		return c.mapErr(http.MethodPost, "/exec/"+execID+"/start", err)
 	}
 	defer attached.Close()
-	return demux(stdout, stderr, attached.Reader)
+	// Reading the stream does not watch ctx, so close the connection when
+	// ctx ends to unblock the read.
+	stop := context.AfterFunc(ctx, func() { attached.Close() })
+	defer stop()
+	return ctxErr(ctx, demux(stdout, stderr, attached.Reader))
+}
+
+// ctxErr returns the context's error in place of err when the context has
+// ended, because a read that fails after ctx closed the connection reports
+// the closed connection, not why it was closed.
+func ctxErr(ctx context.Context, err error) error {
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 // demux splits the daemon's framed stream into stdout and stderr.

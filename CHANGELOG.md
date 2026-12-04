@@ -5,6 +5,13 @@ what to do if it affects you.
 
 ## Unreleased
 
+### `mobyclient` stops waiting for a command when its context ends
+
+- **With `mobyclient`, `Exec` and `ExecStartTo` now return the context's error
+  soon after the context is cancelled or passes its deadline,** as `dockerapi`
+  does. Before, they waited until the command ended. The command may keep
+  running in the container.
+
 ### A container for a test in one call
 
 - **`mongod.Run(tb)` and `postgres.Run(tb)` start a container for a test,**
