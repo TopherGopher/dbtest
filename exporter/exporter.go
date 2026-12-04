@@ -40,7 +40,8 @@ import (
 var ErrExport = errors.New("the export failed")
 
 // ErrCommaInFieldName is what WriteCSV's error matches when a field name
-// contains a comma. mongoexport would read it as two fields.
+// contains a comma. mongoexport would read it as two fields, and cannot name
+// such a field either.
 var ErrCommaInFieldName = errors.New("a CSV field name contains a comma")
 
 // Exporter is an export of one collection. Each method returns a new
@@ -66,8 +67,9 @@ func (e Exporter) Query(filter string) Exporter {
 }
 
 // Sort sets the order of the export. order is a JSON sort document such as
-// `{"age": -1}`. Without Sort the order is not specified and can change, so
-// call Sort when order matters, such as when comparing with a saved file.
+// `{"age": -1}`. Without Sort, documents come in the order the server reads
+// them, which is not specified and can change as documents are written. Call
+// Sort when order matters, such as when comparing with a saved file.
 func (e Exporter) Sort(order string) Exporter {
 	e.sort = order
 	return e
@@ -95,7 +97,8 @@ type JSONOptions struct {
 
 // WriteJSON writes the documents to w as Extended JSON, and returns how many
 // documents it wrote. If it fails partway, w holds what was written so far.
-// See the package documentation for what ctx can and cannot stop.
+// See the package documentation for what ctx can and cannot stop. Call Sort
+// for a fixed order.
 func (e Exporter) WriteJSON(ctx context.Context, w io.Writer, opts JSONOptions) (documents int64, err error) {
 	format := []string{"--type=json"}
 	if opts.Array {
@@ -113,8 +116,9 @@ func (e Exporter) WriteJSON(ctx context.Context, w io.Writer, opts JSONOptions) 
 // WriteCSV writes the documents to w as CSV: a header naming the fields,
 // then a row for each document. It returns how many documents it wrote.
 // fields must not be empty; name a nested field with dots, as in
-// "address.city". A field name must not contain a comma. If it fails partway, w holds what was written so far. See
-// the package documentation for what ctx can and cannot stop.
+// "address.city". A field name must not contain a comma. If it fails
+// partway, w holds what was written so far. See the package documentation
+// for what ctx can and cannot stop. Call Sort for a fixed order.
 func (e Exporter) WriteCSV(ctx context.Context, w io.Writer, fields []string) (documents int64, err error) {
 	if field, ok := fieldWithComma(fields); ok {
 		return 0, e.failed(fmt.Errorf("%w: %q", ErrCommaInFieldName, field))

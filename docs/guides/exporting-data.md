@@ -39,7 +39,7 @@ original unchanged, so one exporter can be the base of several exports.
 | Method | Effect |
 | --- | --- |
 | `Query(filter)` | Exports only documents that match the filter, a JSON query document such as `{"age": {"$gt": 30}}`. |
-| `Sort(order)` | Exports documents in this order, a JSON sort document such as `{"age": -1}`. Without `Sort` the order is whatever order the server reads the documents in, which can change, so call `Sort` when the order matters, such as when comparing with a saved file. |
+| `Sort(order)` | Exports documents in this order, a JSON sort document such as `{"age": -1}`. Without `Sort`, documents come in the order the server reads them, which is not specified and can change as documents are written. Call `Sort` when order matters, such as when comparing with a saved file. |
 | `Skip(n)` | Leaves out the first `n` documents. |
 | `Limit(n)` | Exports at most `n` documents. Zero means no limit. |
 
@@ -63,8 +63,8 @@ each document. It needs at least one field, and no field name may contain a
 comma. Name a nested field with dots, such as `address.city`.
 
 CSV keeps no types. Read back with `mongoimport --type csv --headerline`, a
-date comes back as a string, and a dotted field name such as `address.city`
-comes back as a nested document. Use canonical JSON for data you will import
+date comes back as a string, not a date, and a dotted field name such as
+`address.city` comes back as a nested document, not a field of that name. Use canonical JSON for data you will import
 again.
 
 
@@ -110,8 +110,9 @@ returns an error, rather than an empty result, when:
 - the connection string, database or collection is empty;
 - the query or sort is not valid JSON;
 - `WriteCSV` is given no fields;
-- `WriteCSV` is given a field name that contains a comma. This error also
-  matches `exporter.ErrCommaInFieldName`;
+- `WriteCSV` is given a field name that contains a comma, which
+  `mongoexport` cannot name either. The error matches `ErrExport` and
+  `exporter.ErrCommaInFieldName`;
 - the writer returns an error.
 
 ## Moving from `DatabaseExporter`

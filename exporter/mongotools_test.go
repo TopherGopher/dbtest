@@ -126,8 +126,14 @@ func startToolsServer(t *testing.T) toolsServer {
 // export has the exporter write app.collection, sorted by _id, in the layout.
 func (s toolsServer) export(t *testing.T, collection string, l layout) string {
 	t.Helper()
+	return s.exportSorted(t, collection, l, `{"_id": 1}`)
+}
+
+// exportSorted is export in the order given.
+func (s toolsServer) exportSorted(t *testing.T, collection string, l layout, order string) string {
+	t.Helper()
 	var out bytes.Buffer
-	e := exporter.New(s.c.URI(), "app", collection).Sort(`{"_id": 1}`)
+	e := exporter.New(s.c.URI(), "app", collection).Sort(order)
 	var err error
 	if l.csv {
 		_, err = e.WriteCSV(t.Context(), &out, csvFields)
@@ -187,6 +193,7 @@ func parseDocuments(t *testing.T, text string, array bool) []bson.D {
 	} else {
 		lines = strings.Split(strings.TrimSpace(text), "\n")
 	}
+	require.Len(t, lines, 2, "both documents are exported")
 	var docs []bson.D
 	for _, line := range lines {
 		var doc bson.D
@@ -201,6 +208,7 @@ func parseCSV(t *testing.T, text string) [][]string {
 	t.Helper()
 	records, err := csv.NewReader(strings.NewReader(text)).ReadAll()
 	require.NoError(t, err, "the output is CSV")
+	require.Len(t, records, 3, "a header and both documents are exported")
 	return records
 }
 
@@ -213,8 +221,13 @@ func TestIntegrationMongoimportReadsWhatTheExporterWrites(t *testing.T) {
 			s.mongoimport(t, l.collection, text, l.importFlags)
 
 			if l.csv {
-				again := s.export(t, l.collection, l)
-				assert.Equal(t, parseCSV(t, text), parseCSV(t, again), "the imported collection exports as the same records")
+				n, err := s.client.Database("app").Collection(l.collection).CountDocuments(t.Context(), bson.D{})
+				require.NoError(t, err, "the imported collection is counted")
+				require.EqualValues(t, 2, n, "mongoimport wrote both documents")
+				// mongoimport made new _id values, so sort by a field it kept.
+				first := s.exportSorted(t, "source", l, `{"name": 1}`)
+				again := s.exportSorted(t, l.collection, l, `{"name": 1}`)
+				assert.Equal(t, parseCSV(t, first), parseCSV(t, again), "the imported collection exports as the same records")
 				return
 			}
 			want := []bson.D{s.ada, s.bob}
