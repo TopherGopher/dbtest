@@ -314,9 +314,10 @@ func TestACreationCutShortIsRemovedOnlyByAGeneratedName(t *testing.T) {
 	for name, tc := range map[string]struct {
 		opts       postgres.Options
 		wantRemove bool
+		wantWarn   int
 	}{
-		"a generated name": {opts: postgres.DefaultOptions(), wantRemove: true},
-		"a chosen name":    {opts: postgres.DefaultOptions().WithName("orders-db"), wantRemove: false},
+		"a generated name": {opts: postgres.DefaultOptions(), wantRemove: true, wantWarn: 0},
+		"a chosen name":    {opts: postgres.DefaultOptions().WithName("orders-db"), wantRemove: false, wantWarn: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _ := readyMock(t)
@@ -325,9 +326,12 @@ func TestACreationCutShortIsRemovedOnlyByAGeneratedName(t *testing.T) {
 				return "", nil, ctx.Err()
 			}
 
-			_, err := start(t, m, tc.opts.WithStartTimeout(100*time.Millisecond))
+			logger := &levelLogger{}
+
+			_, err := start(t, m, tc.opts.WithLogger(logger).WithStartTimeout(100*time.Millisecond))
 
 			require.ErrorIs(t, err, postgres.ErrNotReady, "the start ran out of time")
+			assert.Len(t, logger.at("warn"), tc.wantWarn, "the caller is warned only about a name they chose")
 			createdName, _ := m.CallsTo("ContainerCreate")[0].Args[0].(string)
 			var removedByName bool
 			for _, call := range m.CallsTo("ContainerRemove") {

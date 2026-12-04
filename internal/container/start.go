@@ -193,9 +193,12 @@ func (s *start) createWithin(ctx context.Context, request dockerclient.Container
 // removeUnconfirmed removes, by name, a container whose creation was cut
 // short: the daemon may have created it all the same, and its id never
 // arrived. Only a generated name is used, because a name the caller chose
-// may belong to a container that is someone else's.
+// may belong to a container that is someone else's. For a chosen name, it
+// warns instead.
 func (s *start) removeUnconfirmed(ctx context.Context) {
 	if !s.spec.GeneratedName {
+		s.c.logger.Warn("Creating the container was cut short, so a container named "+s.c.name+" may exist. "+
+			"Remove it by hand: docker rm -fv "+s.c.name, "container", s.c.name)
 		return
 	}
 	// ctx may have ended, so the removal uses a context that cannot be
