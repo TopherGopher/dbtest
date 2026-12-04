@@ -12,8 +12,10 @@ import (
 )
 
 // WriteTar streams a tar archive to w: a directory entry for every
-// intermediate directory, then the files in the order given. Callers must
-// validate files with ValidateFiles first.
+// intermediate directory, then the files in the order given. Use it to write
+// the archive to an io.Writer of your own; use StreamFiles to hand it to a
+// function that reads it. Callers must validate files with ValidateFiles
+// first.
 func WriteTar(w io.Writer, files []File) error {
 	tw := tar.NewWriter(w)
 	now := time.Now()
@@ -126,11 +128,19 @@ func regularFileRest(r io.Reader) (int64, error) {
 // errNoSize is why a reader's size could not be found.
 var errNoSize = errors.New("the reader does not report its size")
 
-// StreamFiles streams the tar archive of files to send, which uploads it. It
-// returns what send returns, except that a failure to build the archive, such
-// as a Reader that fails or yields the wrong number of bytes, is returned as
-// that StreamError. It does not return until it has stopped reading every
-// Reader, so the caller may reuse them afterwards. Callers validate files
+// StreamFiles calls send with a reader of the tar archive of files, and
+// returns when send has returned and nothing is reading any file's Reader.
+// Use it to upload an archive through a function that reads it; use WriteTar
+// to write the archive to an io.Writer of your own.
+//
+// send must read the archive until EOF, or return an error. StreamFiles
+// closes the reader after send returns, so send must not. If send returns nil
+// before it has read the whole archive, the rest is dropped and StreamFiles
+// returns nil too.
+//
+// If building the archive fails, as when a Reader fails or yields the wrong
+// number of bytes, StreamFiles returns that *StreamError in preference to
+// send's error. Otherwise it returns send's error. Callers validate files
 // with ValidateFiles first.
 func StreamFiles(files []File, send func(archive io.Reader) error) error {
 	pr, pw := io.Pipe()
