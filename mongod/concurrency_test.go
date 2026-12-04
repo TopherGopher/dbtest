@@ -27,6 +27,7 @@ const (
 // turn if need be, and every one has to be given a server of its own: a
 // container no other start was given, published on a port no other has,
 // with a mongod answering at the address the container reports.
+// Serial: limitStarts sets the start limit for the whole process.
 func TestIntegrationContainersStartedTogetherAreEachTheirOwnServer(t *testing.T) {
 	docker, ctx := liveDocker(t)
 	limitStarts(t, fanOutLimit)

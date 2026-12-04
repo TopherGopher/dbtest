@@ -143,6 +143,7 @@ func TestRunScriptNeverPutsThePasswordOnTheCommandLine(t *testing.T) {
 // name the caller's script uses. The legacy shell reads the credentials
 // another way, so it is tried too.
 func TestIntegrationRunScriptAnswersWithAndWithoutCredentials(t *testing.T) {
+	t.Parallel()
 	legacy := mongod.MustParseMongoImage("4.4")
 	for name, opts := range map[string]mongod.Options{
 		"without credentials":              mongod.DefaultOptions(),
@@ -167,6 +168,7 @@ func TestIntegrationRunScriptAnswersWithAndWithoutCredentials(t *testing.T) {
 }
 
 func TestIntegrationAScriptThatThrowsIsAScriptError(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	key, value := runLabel(t)
 	c, err := mongod.StartWithOptions(ctx, mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithLabel(key, value))

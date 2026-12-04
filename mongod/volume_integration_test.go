@@ -19,6 +19,7 @@ import (
 // warning, and a replica set must become primary again in a container with
 // a new hostname.
 func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
+	t.Parallel()
 	official := mongod.DefaultOptions().WithMongoImage(officialImage)
 	cases := []struct {
 		name string
@@ -60,6 +61,7 @@ func TestIntegrationDataOnANamedVolumeOutlivesTheContainer(t *testing.T) {
 // start fails at once instead of waiting out the timeout, and the first
 // keeps serving its data.
 func TestIntegrationASecondContainerCannotUseAVolumeInUse(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithNamedVolume(testVolume(t))
 	first, err := mongod.StartWithOptions(ctx, opts)
@@ -80,6 +82,7 @@ func TestIntegrationASecondContainerCannotUseAVolumeInUse(t *testing.T) {
 // A volume keeps the root user of its first start, so a start with another
 // password fails, instead of the caller's first command.
 func TestIntegrationOtherCredentialsOnAKeptVolumeAreReported(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	opts := mongod.DefaultOptions().WithDocker(docker).WithLogger(pullLog).WithNamedVolume(testVolume(t))
 	first, err := mongod.StartWithOptions(ctx, opts.WithAuth("admin", "first"))

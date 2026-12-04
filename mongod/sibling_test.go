@@ -34,6 +34,7 @@ type siblingReport struct {
 // mounted, is how CI usually runs. Its start must reach mongod on that
 // network with nothing published.
 func TestIntegrationAStartInAContainerUsesItsNetwork(t *testing.T) {
+	t.Parallel()
 	docker, ctx := liveDocker(t)
 	socket, isUnix := strings.CutPrefix(docker.Host(), "unix://")
 	require.True(t, isUnix, "this test mounts the daemon's socket into a container, so the daemon must be on a unix socket, not %s", docker.Host())

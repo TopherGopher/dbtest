@@ -17,6 +17,7 @@ import (
 // The check must see it as open; a real mongod that enforces credentials is
 // covered through Start by TestIntegrationWithAuthIsEnforced.
 func TestIntegrationTheCredentialsCheckSeesARealOpenMongod(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)
 	c, err := StartWithOptions(ctx, DefaultOptions())

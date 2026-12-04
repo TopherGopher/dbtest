@@ -27,6 +27,7 @@ const EnvReachGateway = "DBTEST_REACH_GATEWAY"
 
 // TestIntegrationReach starts mongod with no options wherever the tests
 // run, talks to it, and checks that stopping it leaves nothing behind.
+// Serial: it uses t.Setenv, which Go forbids in a parallel test.
 func TestIntegrationReach(t *testing.T) {
 	setup := os.Getenv(EnvReachSetup)
 	require.Contains(t, []string{"", "sibling", "host-network", "dind", "tcp"}, setup,

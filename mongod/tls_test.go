@@ -372,6 +372,7 @@ func TestAtlasLocalCannotBeGivenACertificate(t *testing.T) {
 // entrypoint has to create the user with it, and the shell inside has to
 // trust it. The legacy shell takes the same flags.
 func TestIntegrationWithTLS(t *testing.T) {
+	t.Parallel()
 	legacy := mongod.MustParseMongoImage("4.4")
 	docker, ctx := liveDocker(t)
 	requireImage(t, ctx, docker, legacy)
