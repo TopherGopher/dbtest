@@ -118,6 +118,11 @@ func DisableSignalHandler() { reaper.Disable() }
 // value below 1 restores the default, 8 per CPU. A start beyond the limit
 // waits for another to return, and the wait counts against the context
 // passed to the start, not against the start timeout.
+//
+// A start that has to pull its image keeps its turn while it pulls, which
+// can take minutes, and other starts wait behind it. Call [PullImage] in
+// TestMain, so the images are on the daemon before any test starts, or give
+// the start's context a deadline that allows for the pull.
 func SetMaxConcurrentStarts(n int) int { return container.SetMaxConcurrentStarts(n) }
 
 // defaultClient finds the daemon the way the docker CLI does, once for the

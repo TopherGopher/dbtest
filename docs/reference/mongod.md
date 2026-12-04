@@ -268,6 +268,11 @@ The wait counts against the context passed to the start, not against the
 start timeout. If that context ends first, the start fails with
 `ErrNotReady`. Give the context a later deadline.
 
+A start that has to pull its image keeps its turn while it pulls, which can
+take minutes, and other starts wait behind it. Call `mongod.PullImage` in
+TestMain, so the images are on the daemon before any test starts, or give
+the start's context a deadline that allows for the pull.
+
 Each test binary has its own limit, and `go test ./...` runs several
 binaries at once, so a machine can be starting more containers than one
 limit allows. On a small machine, lower `-p` as well.
