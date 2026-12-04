@@ -39,7 +39,9 @@ server that can serve every test in the package, and stops it after the last:
 ```
 
 Use `Main` rather than `Start` with a deferred `Stop`: `os.Exit` would skip the
-`Stop`. `MainWithOptions` takes options.
+`Stop`. Pass `Main`'s result to `os.Exit`, since without it a failed start
+exits 0. Its function stores the instance, and runs once, before any test.
+`MainWithOptions` takes options.
 [A container per package](parallel-tests.md#a-container-per-package) says
 more, and shows the tests that go with it.
 
@@ -87,8 +89,8 @@ Most application code takes a URI, a `*mongo.Client` or a `*mongo.Database`.
     ```
 
     With `WithTLS`, the URI names a file with the container's certificate
-    authority in `tlsCAFile`, so it connects on its own. The file is on the
-    machine the test runs on, and is removed with the container.
+    authority in `tlsCAFile`, so it connects on its own; see
+    [TLS](../reference/mongod.md#tls) for where the file is.
     Code that builds its own client must disconnect it before the container
     is removed; see [Order of cleanup](#order-of-cleanup).
 

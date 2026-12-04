@@ -90,7 +90,9 @@ and stop it after the last:
 ```
 
 Use `Main` rather than `Start` with a deferred `Stop`: `os.Exit` would skip the
-`Stop`. `MainWithOptions` takes options.
+`Stop`. Pass `Main`'s result to `os.Exit`, since without it a failed start
+exits 0. Its function stores the instance, and runs once, before any test.
+`MainWithOptions` takes options.
 
 Tests that share a server should each take a database of their own with
 `DatabaseFor`:

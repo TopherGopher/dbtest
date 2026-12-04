@@ -106,13 +106,20 @@ func (c *Container) create(ctx context.Context, request dockerclient.ContainerCo
 	return nil
 }
 
-// setRemoveHooks records what to run before and after Stop or the reaper
-// removes the container.
-func (c *Container) setRemoveHooks(before func(context.Context), after func()) {
+// setBeforeRemove records what to run before Stop or the reaper removes the
+// container.
+func (c *Container) setBeforeRemove(f func(context.Context)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.beforeRemove = before
-	c.afterRemove = after
+	c.beforeRemove = f
+}
+
+// setAfterRemove records what to run after Stop or the reaper has removed
+// the container.
+func (c *Container) setAfterRemove(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.afterRemove = f
 }
 
 // forget drops a container the daemon never created, so that nothing tries

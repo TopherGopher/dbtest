@@ -68,10 +68,11 @@ func TestOrders(t *testing.T) {
 }
 ```
 
-Use `Main`, as here. It starts the server, passes it to your function, runs
-the tests, stops the server, and returns the exit code for `os.Exit`. Calling
-`os.Exit` after a deferred `Stop` would skip the `Stop` and leave the
-container running.
+Use `Main`, as here. It starts the server, passes it to your function once,
+before any test, to store where the tests can reach it, runs the tests, stops
+the server, and returns the exit code. Pass that to `os.Exit`: without it a
+failed start would exit 0. Calling `os.Exit` after a deferred `Stop` would
+skip the `Stop` and leave the container running.
 
 A test that panics, or a run that `go test -timeout` ends, exits without
 stopping the server, so the container is left running. Every dbtest container

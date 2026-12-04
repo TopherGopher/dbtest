@@ -85,6 +85,8 @@ func TestIntegrationTheURIOfATLSInstanceConnectsOnItsOwn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
+	insertAndFind(t, inst.Client)
+
 	attached, err := mongotest.Attach(ctx, inst.URI())
 
 	require.NoError(t, err, "a client given only the URI trusts the server")

@@ -201,7 +201,7 @@ func TestMain(m *testing.M) {
 
 | Method | Returns |
 | --- | --- |
-| `URI()` | `mongodb://<host>:<port>/?directConnection=true`, with `<user>:<password>@` when the container has credentials, and `&tls=true&tlsCAFile=<path>` with `WithTLS`; the path is percent-encoded, in the temporary directory of the machine the test runs on, and is removed with the container. |
+| `URI()` | `mongodb://<host>:<port>/?directConnection=true`, with `<user>:<password>@` when the container has credentials, and `&tls=true&tlsCAFile=<path>` with `WithTLS`; see [TLS](#tls). |
 | `TLSConfig()` | With `WithTLS`, the client configuration that trusts the container's certificate, for a client that is not given the URI; otherwise nil. |
 | `Host()`, `Port()` | The address to dial. The host is not always loopback; see [Remote and nested daemons](../guides/remote-daemons.md). |
 | `ID()`, `Name()`, `Image()` | What was started. |
@@ -309,8 +309,8 @@ its own certificate authority, and a server certificate signed by it. Both
 are made in memory and expire after a day. The server certificate is valid
 for the host in `URI()` and for `localhost`.
 
-A start writes the certificate authority's certificate to a file in the
-temporary directory, and `URI()` ends `&tls=true&tlsCAFile=<path>`. A client
+A start writes the certificate authority's certificate to a file, and `URI()`
+ends `&tls=true&tlsCAFile=<path>`, with the path percent-encoded. A client
 given only the URI trusts the server, whether it is `mongosh`, Compass, a
 driver in another language or code under test that takes a connection string.
 
@@ -318,11 +318,15 @@ driver in another language or code under test that takes a connection string.
 client, err := mongo.Connect(options.Client().ApplyURI(c.URI()))
 ```
 
-The file is on the machine the test runs on, so a program on another machine
-or in another container cannot read it. It is removed when the container is
-removed. A process that is killed, or that ends with `os.Exit`, leaves it
-behind. `TLSConfig()` returns the same trust as a `*tls.Config`, for a client
-that is not given a URI.
+The file is in `os.TempDir()`, which `TMPDIR` sets, on the machine the test
+runs on, so a program on another machine or in another container cannot read
+it. Only the user who ran the test can read it, and it holds only the public
+certificate. It is removed with the container. A process that is killed, or
+that ends with `os.Exit` before the container is stopped, leaves it behind,
+as it leaves the container: see
+[What cannot be cleaned up](../guides/cleanup.md#what-cannot-be-cleaned-up).
+`TLSConfig()` returns the same trust as a `*tls.Config`, for a client that is
+not given a URI. Code that already calls `SetTLSConfig` is unaffected.
 
 `RunScript` and replica set initiation connect with TLS too. Atlas Local takes
 no `mongod` flags, so `WithTLS` is refused for it with

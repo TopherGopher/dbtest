@@ -422,20 +422,52 @@ func caFileOf(t testing.TB, c *mongod.Container) string {
 	return path
 }
 
-func TestTheURINamesAFileHoldingTheContainersCA(t *testing.T) {
+func TestTheURINamesAFileTheServersCertificateIsSignedBy(t *testing.T) {
 	tempDirForCAFiles(t, "")
 	m, into := tlsMock(t)
 	c := startTLS(t, m, mongod.DefaultOptions())
-	keyFile, _ := flagValue(created(t, m).Cmd, "--tlsCertificateKeyFile")
+	keyFile, found := flagValue(created(t, m).Cmd, "--tlsCertificateKeyFile")
+	require.True(t, found, "mongod is given a certificate")
 
 	caPEM, err := os.ReadFile(caFileOf(t, c))
 
 	require.NoError(t, err, "the file exists once the start returns")
 	assert.NoError(t, signedBy(t, into.file(t, keyFile), caPEM, c.Host()),
 		"a client that trusts the file accepts the server")
+}
+
+func TestStoppingTheContainerRemovesItsCAFile(t *testing.T) {
+	tempDirForCAFiles(t, "")
+	m, _ := tlsMock(t)
+	c := startTLS(t, m, mongod.DefaultOptions())
+	path := caFileOf(t, c)
+
 	require.NoError(t, c.Stop(context.Background()), "the container stops")
-	_, err = os.Stat(caFileOf(t, c))
+
+	_, err := os.Stat(path)
 	assert.ErrorIs(t, err, os.ErrNotExist, "the file is removed with the container")
+}
+
+func TestTwoContainersWithTheSameNameGetDifferentCAFiles(t *testing.T) {
+	tempDirForCAFiles(t, "")
+	first, _ := tlsMock(t)
+	second, _ := tlsMock(t)
+	opts := mongod.DefaultOptions().WithName("shared-name")
+
+	a := startTLS(t, first, opts)
+	b := startTLS(t, second, opts)
+
+	assert.NotEqual(t, caFileOf(t, a), caFileOf(t, b), "one run's file is never another's")
+}
+
+func TestANameWithASlashStillGetsACAFile(t *testing.T) {
+	tempDirForCAFiles(t, "")
+	m, _ := tlsMock(t)
+
+	c := startTLS(t, m, mongod.DefaultOptions().WithName("team/db"))
+
+	_, err := os.Stat(caFileOf(t, c))
+	assert.NoError(t, err, "a path separator in the name does not stop the file being made")
 }
 
 func TestAFailedStartLeavesNoCAFile(t *testing.T) {

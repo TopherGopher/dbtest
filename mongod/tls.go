@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/tophergopher/dbtest/dockerclient"
@@ -126,8 +127,8 @@ func (c certificates) copyInto(ctx context.Context, docker dockerclient.Client, 
 // TLSConfig returns the client configuration that trusts the container's
 // certificate, or nil when the container was started without
 // [Options.WithTLS]. A client built from [Container.URI] already trusts it,
-// through the file the URI names, so this is for a client that is not given
-// a URI. If you give it to a driver, do so after the URI: applying a URI
+// so this is for a client that is not given a URI. Code that also calls it
+// is unaffected. If you give it to a driver, do so after the URI: applying a URI
 // that says tls=true afterwards replaces it, in the official drivers.
 //
 // Each call returns a new one, so changing it affects nothing else.
@@ -152,7 +153,9 @@ func (c *Container) probeTLSConfig() *tls.Config {
 // starts with the container's, so that a URI can name it with tlsCAFile. It
 // returns the file's path.
 func (c certificates) writeCAFile(containerName string) (string, error) {
-	f, err := os.CreateTemp("", containerName+"-*-ca.pem")
+	// A name from WithName may hold a path separator, which CreateTemp refuses.
+	safe := strings.NewReplacer("/", "_", `\`, "_").Replace(containerName)
+	f, err := os.CreateTemp("", safe+"-*-ca.pem")
 	if err != nil {
 		return "", err
 	}

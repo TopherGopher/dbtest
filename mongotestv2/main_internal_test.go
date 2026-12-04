@@ -3,6 +3,7 @@ package mongotestv2
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -75,4 +76,72 @@ func TestRunMainDoesNotHideAFailingRunsExitCode(t *testing.T) {
 
 	assert.Equal(t, 2, r.code, "the run's own code is kept")
 	assert.NotEmpty(t, r.stderr.String(), "and the stop failure is still printed")
+}
+
+func TestRunMainWithANilCallbackStartsNothing(t *testing.T) {
+	var stderr bytes.Buffer
+	started := false
+
+	code := runMain(
+		func() int { return 0 },
+		func() (*Instance, error) { started = true; return &Instance{}, nil },
+		func(*Instance) error { return nil },
+		nil,
+		&stderr,
+	)
+
+	assert.Equal(t, 1, code, "a missing callback fails the run")
+	assert.False(t, started, "and no container is started to leak")
+	assert.NotEmpty(t, stderr.String(), "and the mistake is printed")
+}
+
+func TestRunMainStopsTheServerWhenTheCallbackPanics(t *testing.T) {
+	var calls []string
+
+	assert.Panics(t, func() {
+		runMain(
+			func() int { calls = append(calls, "run"); return 0 },
+			func() (*Instance, error) { calls = append(calls, "start"); return &Instance{}, nil },
+			func(*Instance) error { calls = append(calls, "stop"); return nil },
+			func(*Instance) { panic("the callback failed") },
+			&bytes.Buffer{},
+		)
+	}, "the panic is not swallowed")
+
+	assert.Equal(t, []string{"start", "stop"}, calls, "the server is stopped once, and no test runs")
+}
+
+func TestRunMainStopsTheServerOnceOnEveryPathThatStartedIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		ran     int
+		stopErr error
+	}{
+		"passing":          {0, nil},
+		"failing":          {1, nil},
+		"stop fails":       {0, errors.New("daemon refused")},
+		"failing and stop": {2, errors.New("daemon refused")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := runFake(nil, c.ran, c.stopErr)
+
+			stops := 0
+			for _, call := range r.calls {
+				if call == "stop" {
+					stops++
+				}
+			}
+			assert.Equal(t, 1, stops, "the server is stopped exactly once")
+		})
+	}
+}
+
+func TestAFailedStopNamesTheContainer(t *testing.T) {
+	cause := errors.New("daemon refused")
+
+	err := describeStopError("mongotest-1a2b3c4d", fmt.Errorf("wrapped: %w", cause))
+
+	require.Error(t, err, "a failed stop is an error")
+	assert.ErrorIs(t, err, cause, "the original error still matches")
+	assert.Contains(t, err.Error(), "mongotest-1a2b3c4d", "the container's name is there to remove it by hand")
+	assert.NoError(t, describeStopError("mongotest-1a2b3c4d", nil), "a clean stop is not an error")
 }

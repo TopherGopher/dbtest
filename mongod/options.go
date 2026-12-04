@@ -223,9 +223,10 @@ func (o Options) WithoutAuth() Options {
 
 // WithTLS makes mongod accept only TLS connections, with a certificate made
 // for this container. [Container.URI] names a file holding the certificate
-// authority, so a client given only the URI connects. The file is in the
-// temporary directory of the machine the test runs on, and a process that is
-// killed leaves it behind. The port is always published, because the
+// authority in tlsCAFile, so a client given only the URI connects. The file
+// is in os.TempDir, which TMPDIR sets, on the machine the test runs on, and
+// only the user who ran the test can read it. It is removed with the
+// container, and a process that is killed leaves it behind. The port is always published, because the
 // certificate must name the address clients dial, and the container has no
 // network address until it starts. An image that takes no mongod flags, such
 // as Atlas Local, refuses it with [ErrUnsupportedForImage].

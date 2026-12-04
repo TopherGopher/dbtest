@@ -114,10 +114,8 @@ func (c *Container) Host() string { return c.host }
 //	mongodb://admin:secret@127.0.0.1:32768/?directConnection=true   // WithAuth
 //	mongodb://127.0.0.1:32768/?directConnection=true&tls=true&tlsCAFile=%2Ftmp%2Fmongotest-1a2b3c4d-123-ca.pem   // WithTLS
 //
-// With WithTLS, tlsCAFile names a file holding the container's CA
-// certificate, so a client given only the URI trusts the server. The file is
-// on the machine this process runs on, and is removed when the container is.
-// A process that is killed leaves it behind.
+// With WithTLS, tlsCAFile names a file that makes a client given only the
+// URI trust the server; see [Options.WithTLS] for where the file is.
 //
 // directConnection makes a driver use this address. Without it a driver
 // switches to the address a replica set member advertises, which only works

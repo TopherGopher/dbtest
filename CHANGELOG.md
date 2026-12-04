@@ -5,7 +5,7 @@ what to do if it affects you.
 
 ## Unreleased
 
-### A `TestMain` helper that cannot skip the cleanup
+### A `TestMain` helper that always stops the server
 
 - **`mongotest`, `mongotestv2` and `pgtest` have `Main(m, use)` and
   `MainWithOptions(m, opts, use)`.** They start the server, pass it to `use`,
@@ -16,7 +16,8 @@ what to do if it affects you.
   container's name.
 - **"What cannot be cleaned up" now lists the exits that leave containers
   running:** `os.Exit` after a deferred `Stop`, `log.Fatal`, a panic, and
-  `go test -timeout`, with the command that removes what they leave.
+  `go test -timeout`, with the [label command](https://tophergopher.github.io/dbtest/guides/cleanup/#3-the-label)
+  that removes what they leave.
 
 ### The URI of a TLS container connects on its own
 
@@ -26,7 +27,8 @@ what to do if it affects you.
   URI, such as `mongosh`, a driver in another language or `exporter.New`, now
   connects; `mongotest` and `mongotestv2` no longer set a TLS configuration
   of their own. The file is removed with the container, and a process that is
-  killed leaves it behind. `TLSConfig()` still works.
+  killed leaves it behind. `TLSConfig()` still works, and code that passes it
+  as well as the URI is unaffected.
 
 ### A container for a test in one call
 

@@ -142,7 +142,7 @@ func connect(ctx context.Context, opts *options.ClientOptions) (*mongo.Client, e
 
 // URI returns the connection string the instance connected with. It
 // includes any password, so keep it out of logs. With WithTLS it also names
-// the CA file, which is removed when the instance is stopped.
+// the CA file; see [mongod.Options.WithTLS].
 func (inst *Instance) URI() string { return inst.uri }
 
 // Stop disconnects the client, then removes the container if the instance
