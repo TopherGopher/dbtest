@@ -22,7 +22,9 @@ import (
 // reference or port binding fails in a test exactly as it would in
 // production.
 //
-// It is safe for concurrent use.
+// Set its fields before first use. From then on it is safe for concurrent
+// use, and a hook may call its methods. Changing a field while the code
+// under test runs is a data race.
 type Fake struct {
 	mu         sync.Mutex
 	images     map[string]dockerclient.ImageInspect
@@ -377,26 +379,37 @@ func (f *Fake) ContainerLogsTo(ctx context.Context, id string, stdout, stderr io
 }
 
 func (f *Fake) ContainerTop(ctx context.Context, id string) (dockerclient.Top, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	c, err := f.container(ctx, id, "GET", "/containers/"+id+"/top")
+	state, err := f.runningState(ctx, id)
 	if err != nil {
 		return dockerclient.Top{}, err
 	}
-	if !c.state.Running {
-		return dockerclient.Top{}, &dockerclient.StatusError{
-			StatusCode: 409, Method: "GET", Path: "/containers/" + id + "/top",
-			Message: "Container " + c.state.ID + " is not running",
-		}
-	}
 	if f.Processes != nil {
-		return dockerclient.Top{Titles: []string{"PID", "CMD"}, Processes: f.Processes(c.state)}, nil
+		return dockerclient.Top{Titles: []string{"PID", "CMD"}, Processes: f.Processes(state)}, nil
 	}
-	cmd := append([]string{"entrypoint"}, c.state.Config.Cmd...)
+	cmd := append([]string{"entrypoint"}, state.Config.Cmd...)
 	return dockerclient.Top{
 		Titles:    []string{"PID", "CMD"},
 		Processes: [][]string{{"1", strings.Join(cmd, " ")}},
 	}, nil
+}
+
+// runningState returns a copy of a running container's state, or the
+// daemon's 409 when it is not running. The copy lets the caller use it, and
+// call a hook, without holding the mutex.
+func (f *Fake) runningState(ctx context.Context, id string) (ContainerState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.container(ctx, id, "GET", "/containers/"+id+"/top")
+	if err != nil {
+		return ContainerState{}, err
+	}
+	if !c.state.Running {
+		return ContainerState{}, &dockerclient.StatusError{
+			StatusCode: 409, Method: "GET", Path: "/containers/" + id + "/top",
+			Message: "Container " + c.state.ID + " is not running",
+		}
+	}
+	return c.state.clone(), nil
 }
 
 func (f *Fake) CopyToContainer(ctx context.Context, id, destDir string, files []dockerclient.File) error {
@@ -456,6 +469,26 @@ func (f *Fake) ExecCreate(ctx context.Context, containerID string, cfg dockercli
 	if err := cfg.Validate("1.44"); err != nil {
 		return "", err
 	}
+	id, err := f.runningContainerID(ctx, containerID)
+	if err != nil {
+		return "", err
+	}
+	// The hook runs without the mutex, so that it may call the Fake.
+	result := dockerclient.ExecResult{}
+	if f.ExecFunc != nil {
+		result = f.ExecFunc(id, cfg.Cmd)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nextID++
+	execID := fmt.Sprintf("exec%08d", f.nextID)
+	f.execs[execID] = &fakeExec{containerID: id, cfg: cfg, result: result}
+	return execID, nil
+}
+
+// runningContainerID returns the id of a running container, or the daemon's
+// 409 when it is not running.
+func (f *Fake) runningContainerID(ctx context.Context, containerID string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, err := f.container(ctx, containerID, "POST", "/containers/"+containerID+"/exec")
@@ -468,14 +501,7 @@ func (f *Fake) ExecCreate(ctx context.Context, containerID string, cfg dockercli
 			Message: "Container " + c.state.ID + " is not running",
 		}
 	}
-	f.nextID++
-	execID := fmt.Sprintf("exec%08d", f.nextID)
-	result := dockerclient.ExecResult{}
-	if f.ExecFunc != nil {
-		result = f.ExecFunc(c.state.ID, cfg.Cmd)
-	}
-	f.execs[execID] = &fakeExec{containerID: c.state.ID, cfg: cfg, result: result}
-	return execID, nil
+	return c.state.ID, nil
 }
 
 func (f *Fake) ExecStartTo(ctx context.Context, execID string, stdout, stderr io.Writer) error {

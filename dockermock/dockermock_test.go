@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -318,4 +320,52 @@ func TestFakeRefusesACancelledContext(t *testing.T) {
 		assert.ErrorIs(t, call(), context.Canceled, "%s must return the context's error", name)
 	}
 	assert.Equal(t, before, f.Containers(), "a cancelled call must change nothing")
+}
+
+func TestFakeHooksMayCallBackIntoTheFake(t *testing.T) {
+	// within fails the test, naming the deadlock, when call does not return.
+	within := func(t *testing.T, call func()) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			call()
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the call did not return: a hook that calls back into the Fake deadlocks it")
+		}
+	}
+	started := func(t *testing.T) (*dockermock.Fake, string) {
+		f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+		id, _, err := f.ContainerCreate(context.Background(), "", dockerclient.ContainerConfig{Image: "mongo:8"})
+		require.NoError(t, err, "create")
+		require.NoError(t, f.ContainerStart(context.Background(), id), "start")
+		return f, id
+	}
+
+	t.Run("ExecFunc", func(t *testing.T) {
+		f, id := started(t)
+		f.ExecFunc = func(string, []string) dockerclient.ExecResult {
+			return dockerclient.ExecResult{Stdout: strconv.Itoa(len(f.Containers()))}
+		}
+		var res dockerclient.ExecResult
+		var err error
+		within(t, func() { res, err = f.Exec(context.Background(), id, "true") })
+		require.NoError(t, err, "exec")
+		assert.Equal(t, "1", res.Stdout, "the hook's answer must come back")
+	})
+	t.Run("Processes", func(t *testing.T) {
+		f, id := started(t)
+		f.Processes = func(dockermock.ContainerState) [][]string {
+			_ = f.Containers()
+			return [][]string{{"1", "mongod"}}
+		}
+		var top dockerclient.Top
+		var err error
+		within(t, func() { top, err = f.ContainerTop(context.Background(), id) })
+		require.NoError(t, err, "top")
+		assert.Equal(t, [][]string{{"1", "mongod"}}, top.Processes, "the hook's rows must come back")
+	})
 }

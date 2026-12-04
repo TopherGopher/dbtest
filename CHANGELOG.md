@@ -5,6 +5,13 @@ what to do if it affects you.
 
 ## Unreleased
 
+### A `dockermock.Fake` hook may call the Fake
+
+- **`ExecFunc` and `Processes` now run without the Fake's lock,** so a hook
+  can call `Containers()` or another method. Before, it deadlocked.
+- **Set a `Fake`'s fields before first use.** Changing one, such as `Health`,
+  while the code under test runs is a data race. The `Fake` doc now says so.
+
 ### `dockermock.Fake` answers as a daemon does in four more cases
 
 - **`ContainerCreate` with a name already in use returns an error that
