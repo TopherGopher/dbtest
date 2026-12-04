@@ -38,7 +38,8 @@ type Spec struct {
 
 	// Pull fetches an image the daemon does not have, under its own
 	// timeout, and returns the reference to create the container from. Its
-	// error is returned as it is.
+	// error is returned as it is, or as the LastErr of a NotReadyError if ctx
+	// has ended.
 	Pull func(ctx context.Context, image string) (ref string, err error)
 	// BeforeStart runs between create and start, with the image reference
 	// the container was created from. Its error is returned as it is, or as
@@ -163,6 +164,9 @@ func (s *start) createOrPull(ctx context.Context) (time.Time, error) {
 		return deadline, err
 	}
 	pulled, err := s.spec.Pull(ctx, request.Image)
+	if err != nil && ctx.Err() != nil {
+		return deadline, s.notReady(ctx, ctx.Err(), err)
+	}
 	if err != nil {
 		return deadline, err
 	}

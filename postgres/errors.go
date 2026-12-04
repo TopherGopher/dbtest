@@ -109,8 +109,8 @@ const (
 // StartError says which step of a start failed. Op is one of OpPullImage,
 // OpCreate, OpStart and OpInspect. Name is the container, empty for a pull
 // by PullImage. Image is the image reference and Err the cause. If the
-// start timeout cut a step short, its StartError is the LastErr of a
-// [NotReadyError].
+// start timeout or the caller's context cut a step short, its StartError is
+// the LastErr of a [NotReadyError].
 type StartError = container.StartError
 
 // UnpublishedPortError names a container port with no host port: Port, the
