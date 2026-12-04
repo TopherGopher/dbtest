@@ -18,6 +18,12 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    # One pull request bumps a dependency in every module that uses it. Nested
+    # modules take the root module and the exporter module from this repository
+    # through `replace` lines, so a bump in only one module can break the others.
+    groups:
+      shared-dependencies:
+        group-by: dependency-name
   - package-ecosystem: "pip"
     directory: "/docs" # requirements.in, and the hash-pinned lock compiled from it
     schedule:
