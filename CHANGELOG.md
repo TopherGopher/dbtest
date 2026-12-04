@@ -5,6 +5,20 @@ what to do if it affects you.
 
 ## Unreleased
 
+### `dockermock.Fake` answers as a daemon does in four more cases
+
+- **`ContainerCreate` with a name already in use returns an error that
+  matches `dockerclient.ErrConflict`,** and creates no container.
+- **`ExecCreate`, and so `Exec`, in a container that is not running returns
+  an error that matches `dockerclient.ErrConflict`.** A container the Fake
+  created is not running until `ContainerStart`, so a test that ran `Exec`
+  without starting the container must now start it first.
+- **Every method that takes a container id also takes its name.**
+- **Every method that takes a context returns the context's error, and
+  changes nothing, when the context is cancelled or past its deadline.**
+- **`dockerclienttest.Conformance` checks all four,** so a client that
+  differs from a daemon in one of them fails it.
+
 ### `mobyclient` stops waiting for a command when its context ends
 
 - **With `mobyclient`, `Exec` and `ExecStartTo` now return the context's error

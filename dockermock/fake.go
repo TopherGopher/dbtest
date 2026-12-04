@@ -155,6 +155,9 @@ func (f *Fake) ImagePull(ctx context.Context, ref string) error {
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if f.PullFunc != nil {
 		if err := f.PullFunc(ref); err != nil {
 			return err
@@ -184,6 +187,9 @@ func (f *Fake) ImageInspect(ctx context.Context, ref string) (dockerclient.Image
 	if _, err := dockerclient.CheckImageRefOrID(ref); err != nil {
 		return dockerclient.ImageInspect{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return dockerclient.ImageInspect{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	img, ok := f.images[ref]
@@ -202,11 +208,20 @@ func (f *Fake) ContainerCreate(ctx context.Context, name string, cfg dockerclien
 	if err != nil {
 		return "", nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.images[cfg.Image]; !ok {
 		// Same as a daemon: the caller is expected to pull and retry.
 		return "", nil, notFound("image", cfg.Image, "POST", "/containers/create")
+	}
+	if name != "" && f.byName(name) != nil {
+		return "", nil, &dockerclient.StatusError{
+			StatusCode: 409, Method: "POST", Path: "/containers/create",
+			Message: "Conflict. The container name \"/" + name + "\" is already in use",
+		}
 	}
 	f.nextID++
 	id := fmt.Sprintf("fake%08d", f.nextID)
@@ -239,23 +254,41 @@ func (f *Fake) ContainerCreate(ctx context.Context, name string, cfg dockerclien
 	return id, nil, nil
 }
 
-// container looks up a container, returning the daemon's not-found error.
-func (f *Fake) container(id, method, path string) (*fakeContainer, error) {
+// container looks up a container by id or by name, returning the daemon's
+// not-found error. It refuses a context that has ended before looking
+// anything up, so a call that ends here has changed nothing.
+func (f *Fake) container(ctx context.Context, id, method, path string) (*fakeContainer, error) {
 	clean, err := dockerclient.CheckID("container", id)
 	if err != nil {
 		return nil, err
 	}
-	c, ok := f.containers[clean]
-	if !ok {
-		return nil, notFound("container", clean, method, path)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return c, nil
+	if c, ok := f.containers[clean]; ok {
+		return c, nil
+	}
+	if c := f.byName(clean); c != nil {
+		return c, nil
+	}
+	return nil, notFound("container", clean, method, path)
+}
+
+// byName returns the container with the given name, or nil. The Fake stores
+// a name with a leading slash, as a daemon reports it.
+func (f *Fake) byName(name string) *fakeContainer {
+	for _, c := range f.containers {
+		if c.state.Name == "/"+name {
+			return c
+		}
+	}
+	return nil
 }
 
 func (f *Fake) ContainerStart(ctx context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, err := f.container(id, "POST", "/containers/"+id+"/start")
+	c, err := f.container(ctx, id, "POST", "/containers/"+id+"/start")
 	if err != nil {
 		return err
 	}
@@ -266,7 +299,7 @@ func (f *Fake) ContainerStart(ctx context.Context, id string) error {
 func (f *Fake) ContainerRemove(ctx context.Context, id string, opts dockerclient.RemoveOptions) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, err := f.container(id, "DELETE", "/containers/"+id)
+	c, err := f.container(ctx, id, "DELETE", "/containers/"+id)
 	if err != nil {
 		return err
 	}
@@ -283,7 +316,7 @@ func (f *Fake) ContainerRemove(ctx context.Context, id string, opts dockerclient
 func (f *Fake) ContainerInspect(ctx context.Context, id string) (dockerclient.ContainerInspect, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, err := f.container(id, "GET", "/containers/"+id+"/json")
+	c, err := f.container(ctx, id, "GET", "/containers/"+id+"/json")
 	if err != nil {
 		return dockerclient.ContainerInspect{}, err
 	}
@@ -323,7 +356,7 @@ func (c *fakeContainer) networks() map[string]dockerclient.NetworkEndpoint {
 
 func (f *Fake) ContainerLogsTo(ctx context.Context, id string, stdout, stderr io.Writer) error {
 	f.mu.Lock()
-	_, err := f.container(id, "GET", "/containers/"+id+"/logs")
+	_, err := f.container(ctx, id, "GET", "/containers/"+id+"/logs")
 	f.mu.Unlock()
 	if err != nil {
 		return err
@@ -346,7 +379,7 @@ func (f *Fake) ContainerLogsTo(ctx context.Context, id string, stdout, stderr io
 func (f *Fake) ContainerTop(ctx context.Context, id string) (dockerclient.Top, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, err := f.container(id, "GET", "/containers/"+id+"/top")
+	c, err := f.container(ctx, id, "GET", "/containers/"+id+"/top")
 	if err != nil {
 		return dockerclient.Top{}, err
 	}
@@ -376,7 +409,7 @@ func (f *Fake) CopyToContainer(ctx context.Context, id, destDir string, files []
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, err := f.container(id, "PUT", "/containers/"+id+"/archive")
+	c, err := f.container(ctx, id, "PUT", "/containers/"+id+"/archive")
 	if err != nil {
 		return err
 	}
@@ -397,7 +430,7 @@ func (f *Fake) CopyArchiveToContainer(ctx context.Context, id, destDir string, a
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, err := f.container(id, "PUT", "/containers/"+id+"/archive")
+	c, err := f.container(ctx, id, "PUT", "/containers/"+id+"/archive")
 	if err != nil {
 		return err
 	}
@@ -425,9 +458,15 @@ func (f *Fake) ExecCreate(ctx context.Context, containerID string, cfg dockercli
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, err := f.container(containerID, "POST", "/containers/"+containerID+"/exec")
+	c, err := f.container(ctx, containerID, "POST", "/containers/"+containerID+"/exec")
 	if err != nil {
 		return "", err
+	}
+	if !c.state.Running {
+		return "", &dockerclient.StatusError{
+			StatusCode: 409, Method: "POST", Path: "/containers/" + containerID + "/exec",
+			Message: "Container " + c.state.ID + " is not running",
+		}
 	}
 	f.nextID++
 	execID := fmt.Sprintf("exec%08d", f.nextID)
@@ -446,6 +485,9 @@ func (f *Fake) ExecStartTo(ctx context.Context, execID string, stdout, stderr io
 	// invalid means their own code is wrong.
 	execID, err := dockerclient.CheckID("exec", execID)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	f.mu.Lock()
@@ -475,6 +517,9 @@ func (f *Fake) ExecStartTo(ctx context.Context, execID string, stdout, stderr io
 func (f *Fake) ExecInspect(ctx context.Context, execID string) (dockerclient.ExecInspect, error) {
 	execID, err := dockerclient.CheckID("exec", execID)
 	if err != nil {
+		return dockerclient.ExecInspect{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return dockerclient.ExecInspect{}, err
 	}
 	f.mu.Lock()

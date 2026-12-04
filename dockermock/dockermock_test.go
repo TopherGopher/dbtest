@@ -232,3 +232,90 @@ func TestDaemonResetForgetsRequests(t *testing.T) {
 	require.NoError(t, c.ContainerStart(context.Background(), "abc"), "the daemon still serves after a reset")
 	assert.Len(t, d.Requests(), 1, "recording resumes, and negotiation is not repeated")
 }
+
+func TestFakeCreateWithANameInUseConflicts(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	cfg := dockerclient.ContainerConfig{Image: "mongo:8"}
+	_, _, err := f.ContainerCreate(ctx, "web", cfg)
+	require.NoError(t, err, "the first create with the name")
+
+	_, _, err = f.ContainerCreate(ctx, "web", cfg)
+	assert.ErrorIs(t, err, dockerclient.ErrConflict, "a daemon refuses a name that is in use")
+	assert.Len(t, f.Containers(), 1, "the refused create must not leave a second container")
+}
+
+func TestFakeExecNeedsARunningContainer(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	cfg := dockerclient.ExecConfig{Cmd: []string{"true"}}
+
+	_, err = f.ExecCreate(ctx, id, cfg)
+	assert.ErrorIs(t, err, dockerclient.ErrConflict, "a daemon refuses an exec in a container that is not running")
+	_, err = f.Exec(ctx, id, "true")
+	assert.ErrorIs(t, err, dockerclient.ErrConflict, "Exec is refused the same way")
+
+	require.NoError(t, f.ContainerStart(ctx, id), "start")
+	_, err = f.ExecCreate(ctx, id, cfg)
+	assert.NoError(t, err, "a running container accepts an exec")
+}
+
+func TestFakeAcceptsAContainerNameWhereItAcceptsAnID(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	ctx := context.Background()
+	id, _, err := f.ContainerCreate(ctx, "web", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+
+	require.NoError(t, f.ContainerStart(ctx, "web"), "start by name")
+	info, err := f.ContainerInspect(ctx, "web")
+	require.NoError(t, err, "inspect by name")
+	assert.Equal(t, id, info.ID, "the name must find the container created under it")
+	assert.True(t, info.State.Running, "the start by name must have started that container")
+
+	require.NoError(t, f.ContainerRemove(ctx, "web", dockerclient.RemoveOptions{Force: true}), "remove by name")
+	assert.Empty(t, f.Containers(), "the remove by name must remove that container")
+}
+
+func TestFakeRefusesACancelledContext(t *testing.T) {
+	f := dockermock.NewFake(dockermock.WithImages("mongo:8"))
+	live := context.Background()
+	id, _, err := f.ContainerCreate(live, "web", dockerclient.ContainerConfig{Image: "mongo:8"})
+	require.NoError(t, err, "create")
+	require.NoError(t, f.ContainerStart(live, id), "start")
+	execID, err := f.ExecCreate(live, id, dockerclient.ExecConfig{Cmd: []string{"true"}})
+	require.NoError(t, err, "exec create")
+	before := f.Containers()
+
+	ctx, cancel := context.WithCancel(live)
+	cancel()
+	calls := map[string]func() error{
+		"ImagePull":    func() error { return f.ImagePull(ctx, "mongo:7") },
+		"ImageInspect": func() error { _, err := f.ImageInspect(ctx, "mongo:8"); return err },
+		"ContainerCreate": func() error {
+			_, _, err := f.ContainerCreate(ctx, "other", dockerclient.ContainerConfig{Image: "mongo:8"})
+			return err
+		},
+		"ContainerStart":   func() error { return f.ContainerStart(ctx, id) },
+		"ContainerRemove":  func() error { return f.ContainerRemove(ctx, id, dockerclient.RemoveOptions{Force: true}) },
+		"ContainerInspect": func() error { _, err := f.ContainerInspect(ctx, id); return err },
+		"ContainerLogsTo":  func() error { return f.ContainerLogsTo(ctx, id, nil, nil) },
+		"ContainerTop":     func() error { _, err := f.ContainerTop(ctx, id); return err },
+		"CopyToContainer": func() error {
+			return f.CopyToContainer(ctx, id, "/tmp", []dockerclient.File{{Name: "a", Content: []byte("a")}})
+		},
+		"CopyArchiveToContainer": func() error { return f.CopyArchiveToContainer(ctx, id, "/tmp", bytes.NewReader(nil)) },
+		"ExecCreate": func() error {
+			_, err := f.ExecCreate(ctx, id, dockerclient.ExecConfig{Cmd: []string{"true"}})
+			return err
+		},
+		"ExecStartTo": func() error { return f.ExecStartTo(ctx, execID, nil, nil) },
+		"ExecInspect": func() error { _, err := f.ExecInspect(ctx, execID); return err },
+		"Exec":        func() error { _, err := f.Exec(ctx, id, "true"); return err },
+	}
+	for name, call := range calls {
+		assert.ErrorIs(t, call(), context.Canceled, "%s must return the context's error", name)
+	}
+	assert.Equal(t, before, f.Containers(), "a cancelled call must change nothing")
+}
