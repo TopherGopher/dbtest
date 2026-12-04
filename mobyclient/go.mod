@@ -1,8 +1,6 @@
 module github.com/tophergopher/dbtest/mobyclient
 
-go 1.26.0
-
-toolchain go1.27.4
+go 1.26.11
 
 require (
 	github.com/containerd/errdefs v1.0.0
