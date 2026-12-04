@@ -39,7 +39,7 @@
 //
 // # Images
 //
-// The known images:
+// dbtest supports MongoDB 4.4 and newer. The known images:
 //
 //	ImageDockerHub    docker.io/library/mongo                     the default
 //	ImagePublicECR    public.ecr.aws/docker/library/mongo         ECR Public's copy of the default

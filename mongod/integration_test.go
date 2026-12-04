@@ -491,6 +491,7 @@ func TestIntegrationAReplicaSetWithAuthAcceptsWritesWhenStartReturns(t *testing.
 		{name: "docker official", image: officialImage},
 		{name: "mongodb community server", image: communityImage},
 		{name: "mongodb enterprise server", image: enterpriseImage},
+		{name: "mongodb community server slim", image: communityImage.WithVersion("8.0-ubi9-slim")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

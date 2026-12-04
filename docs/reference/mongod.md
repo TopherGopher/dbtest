@@ -112,7 +112,7 @@ opts := mongod.DefaultOptions().WithLogger(logger)
 
 ## Which image
 
-Five images are known:
+dbtest supports MongoDB 4.4 and newer. Five images are known:
 
 | Value | Image | Accepts a bare version such as `8` | Takes `mongod` flags |
 | --- | --- | --- | --- |
@@ -138,6 +138,19 @@ A known image names no version of its own. A version you name, with
 even when a later option changes the image. So
 `WithImage("mongo:7.0").WithMongoImage(mongod.ImageCommunity)` still asks for
 `7.0`, which the Community image does not publish, and the start is refused.
+
+These variants work with `WithAuth`, with `WithReplicaSet` and with both:
+
+- the official `mongo` image, from 4.4;
+- MongoDB's Community and Enterprise images, and their `-slim` variants, such
+  as `mongodb/mongodb-community-server:8.0-ubi9-slim`, which hold the same
+  server and the `mongosh` shell in a smaller image.
+
+Atlas Local works with `WithAuth`. It runs its own replica set and takes no
+`mongod` flags, as the mistakes below say.
+
+An image before MongoDB 5.0 has only the legacy `mongo` shell, which the
+package uses when an image has no `mongosh`.
 
 A start refuses these mistakes about the image before it creates anything:
 
