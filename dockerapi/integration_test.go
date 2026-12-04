@@ -22,14 +22,15 @@ import (
 // skip, when no daemon is reachable: dbtest is a Docker-based test helper
 // and a silently skipped suite would hide a broken client.
 
-// integrationImage is the image the tests pull and run. It comes from Amazon
-// ECR Public's mirror of the official image, because Docker Hub limits
-// anonymous pulls: these tests are about the client, not the registry.
+// integrationImage is the image the tests pull and run: this project's copy
+// of the official image on ghcr.io, because Docker Hub and ECR Public both
+// limit anonymous pulls. These tests are about the client, not the registry,
+// so they pull from one fixed place. MONGOTEST_IMAGE overrides it.
 func integrationImage() string {
 	if img := os.Getenv("MONGOTEST_IMAGE"); img != "" {
 		return img
 	}
-	return "public.ecr.aws/docker/library/mongo:8"
+	return "ghcr.io/tophergopher/dbtest/library/mongo:8"
 }
 
 // imagePull is the one pull of integrationImage a run makes, whichever test
