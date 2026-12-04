@@ -19,10 +19,21 @@ import (
 var ErrNotConnected = errors.New("pgtest: cannot connect to the server")
 
 // ErrInvalidURI is returned by Attach for a URI that is empty or that pgx
-// cannot read. The error never includes pgx's reason, which can quote part
-// of the password.
-var ErrInvalidURI = errors.New("pgtest: the URI given to Attach is empty or cannot be read. " +
-	"Pass one such as postgres://user:password@host:5432/database, and if it comes from a variable such as DATABASE_URL, check that the variable is set")
+// cannot read. It matches ErrNotConnected too, as mongotest.Attach's error
+// does. The error never includes pgx's reason, which can quote part of the
+// password.
+var ErrInvalidURI error = invalidURIError{}
+
+// invalidURIError is the type of ErrInvalidURI. A wrapped ErrNotConnected
+// would append its text after the advice.
+type invalidURIError struct{}
+
+func (invalidURIError) Error() string {
+	return "pgtest: the URI given to Attach is empty or cannot be read. " +
+		"Pass one such as postgres://user:password@host:5432/database, and if it comes from a variable such as DATABASE_URL, check that the variable is set"
+}
+
+func (invalidURIError) Is(target error) bool { return target == ErrNotConnected }
 
 // ErrConnectionsHeld means the code under test still held a connection when
 // the clients were closed. Stop returns it, and Run and DatabaseFor fail the

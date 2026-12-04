@@ -158,6 +158,7 @@ func TestAttachRefusesAnEmptyURI(t *testing.T) {
 		_, err := pgtest.Attach(context.Background(), uri)
 
 		assert.ErrorIs(t, err, pgtest.ErrInvalidURI, "an unset DATABASE_URL (%q) is reported, not filled in from the environment", uri)
+		assert.ErrorIs(t, err, pgtest.ErrNotConnected, "and it matches ErrNotConnected, as mongotest.Attach's does")
 	}
 }
 
@@ -180,6 +181,7 @@ func TestAttachRefusesAURIItCannotRead(t *testing.T) {
 		_, err := pgtest.Attach(context.Background(), uri)
 
 		require.ErrorIs(t, err, pgtest.ErrInvalidURI, "a URI pgx cannot read is told apart from a server that cannot be reached")
+		assert.ErrorIs(t, err, pgtest.ErrNotConnected, "though it matches ErrNotConnected too, as mongotest.Attach's does")
 		assert.NotContains(t, err.Error(), "hunter", "and no part of the password is in the error, so it is safe to log")
 		assert.NotContains(t, err.Error(), "two", "not even the part pgx fails to mask")
 	}

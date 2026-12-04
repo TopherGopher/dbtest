@@ -12,6 +12,12 @@ what to do if it affects you.
   or `PGCONNECT_TIMEOUT`, replaces the 30 seconds, and a deadline on `ctx`
   still ends the wait sooner.
 
+### pgtest.Attach's unreadable-URI error matches ErrNotConnected
+
+- **`pgtest.Attach` with an empty URI, or one pgx cannot read, returns an
+  error that matches `ErrNotConnected` as well as `ErrInvalidURI`,** as
+  `mongotest.Attach` does. Its message is unchanged.
+
 ### pgtest names the `PG*` variable that breaks a start
 
 - **`pgtest.Start` and `Run` return `ErrInvalidEnvironment` when a `PG*`

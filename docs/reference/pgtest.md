@@ -120,7 +120,8 @@ CI service container, and starts nothing. Its instance has no container, and
 --8<-- "pgtest/example_test.go:attach"
 ```
 
-An empty URI, or one pgx cannot read, is refused with `ErrInvalidURI`. pgx
+An empty URI, or one pgx cannot read, is refused with `ErrInvalidURI`, which
+matches `ErrNotConnected` too, as it does in `mongotest`. pgx
 would otherwise fill an empty one in from the `PG*` environment variables,
 so an unset `DATABASE_URL` would point the tests at whatever server those
 name. pgx still fills in anything a URI leaves out, such as the password,
@@ -138,7 +139,7 @@ the server must be PostgreSQL 13 or later.
 | Identifier | Meaning |
 | --- | --- |
 | `ErrNotConnected` | A client could not connect to the server. |
-| `ErrInvalidURI` | `Attach` was given a URI that is empty or that pgx cannot read. |
+| `ErrInvalidURI` | `Attach` was given a URI that is empty or that pgx cannot read. It matches `ErrNotConnected` too. |
 | `ErrInvalidEnvironment` | `Start` could not read the container's connection string, because a `PG*` environment variable holds a value pgx cannot use. The message names the variables that are set, never their values. |
 | `ErrConnectionsHeld` | Connections were still in use when the clients were closed. |
 
