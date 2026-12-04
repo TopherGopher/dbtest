@@ -53,7 +53,7 @@ it, and removes the container when the test ends.
 
 | Requirement | Why |
 | --- | --- |
-| **Go 1.26 or newer** | The core modules say `go 1.26.0`, so adding one raises your module's `go` line to `1.26.0` at most. The `exporter` module, which writes a collection out as JSON or CSV, and its older path `mongotest/exporter`, need a newer release, set by the mongo-tools module they require: see the `go` line in their `go.mod`. |
+| **Go 1.26 or newer** | dbtest supports the two Go releases the Go team [supports](https://go.dev/doc/devel/release), and every module, `exporter` included, needs the same Go. Each module's `go.mod` names the minimum in its `go` line; adding dbtest raises your own `go` line to that minimum at most. |
 | **A Docker-compatible daemon** | Docker Engine, Docker Desktop or Podman. You do not need the `docker` CLI; dbtest talks to the daemon's API. |
 | **Network access on the first run** | The `mongo` or `postgres` image is pulled once and cached by the daemon. A pull asks Docker Hub, a mirror (Amazon ECR Public, or quay.io for MongoDB's own images) and, for a default image, a copy on ghcr.io, each once in a random order, and repeats until one provides the image; `WithPullInOrder` fixes the order. Later runs need no network. |
 | **MongoDB's Go driver: v1.17.10 or later, or v2.10.0 or later** | Your test uses the driver's own client. `mongotest` gives a v1 client, and `mongotestv2` a v2 client. |

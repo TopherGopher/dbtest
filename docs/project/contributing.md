@@ -89,12 +89,14 @@ before=$(mktemp -d) after=$(mktemp -d)
   `go.work` out of commits. If `go work sync` has rewritten the modules'
   `go.mod` and `go.sum` files, restore them all with
   `git checkout -- go.mod go.sum '*/go.mod' '*/go.sum'`.
-- **Every `go.mod` has a `toolchain` line naming the Go release that builds
-  and tests it.** If your Go is older, the `go` command downloads that
-  release. With `GOTOOLCHAIN=local`, it uses your Go instead, which may not
-  be the release CI uses. Change the line in all seven files together. CI
-  installs exactly the root's release, and fails if another module names a
-  different one.
+- **Every `go.mod` says the latest patch of the older supported Go release
+  (1.26), and none has a `toolchain` line.** When Go releases a new patch of that
+  release, raise the `go` line by hand in every `go.mod`; Dependabot does not.
+  When Go releases 1.28, the `go` lines move to the latest 1.27 patch and the
+  test matrix in `.github/workflows/go.yml` to `1.27.x` and `1.28.x`. CI fails
+  when two `go` lines differ or a `go.mod` has a `toolchain` line. Run
+  commands with `GOTOOLCHAIN=go1.26.11`, for example, to use exactly that
+  release.
 - **A module's tests see your uncommitted root changes; its users do not.**
   Each module other than the root has a `replace` pointing at the repository
   root, so it builds against the root's working tree. Its users get only the

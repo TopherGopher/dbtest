@@ -3,9 +3,7 @@
 // with go tool, such as go tool benchstat.
 module dbtest-tools
 
-go 1.26.0
-
-toolchain go1.27.4
+go 1.26.11
 
 tool (
 	golang.org/x/perf/cmd/benchstat

@@ -1,8 +1,6 @@
 module github.com/tophergopher/dbtest/pgtest
 
-go 1.26.0
-
-toolchain go1.27.4
+go 1.26.11
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0

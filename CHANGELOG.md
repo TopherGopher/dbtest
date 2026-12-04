@@ -5,6 +5,14 @@ what to do if it affects you.
 
 ## Unreleased
 
+### dbtest supports the two Go releases the Go team supports
+
+- **Every module's `go` line names the minimum, and no module has a
+  `toolchain` line.** dbtest's modules no longer make your `go` command
+  download a newer Go. Requiring dbtest, `exporter` included, raises your
+  module's `go` line to that minimum at most. CI tests both supported
+  releases.
+
 ### pgtest.Attach gives up on a silent server
 
 - **`pgtest.Attach` gives up on a server that does not answer after 30
