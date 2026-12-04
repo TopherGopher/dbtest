@@ -10,7 +10,8 @@ import (
 // container when the test ends. If PostgreSQL does not start, Docker being
 // unreachable included, Run fails the test: it is never skipped. A container
 // that cannot be removed fails the test too. With no logger set, a start that
-// has to pull the image says so in the test's log.
+// has to pull the image says so in the test's log, even when it shares the
+// pull with another start.
 func Run(tb testing.TB) *Container {
 	tb.Helper()
 	return RunWithOptions(tb, DefaultOptions())

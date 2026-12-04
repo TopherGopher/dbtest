@@ -164,7 +164,7 @@ func (s *start) createOrPull(ctx context.Context) (time.Time, error) {
 		return deadline, err
 	}
 	pulled, err := s.spec.Pull(ctx, request.Image)
-	if err != nil && ctx.Err() != nil {
+	if cutShortByContext(ctx, err) {
 		return deadline, s.notReady(ctx, ctx.Err(), err)
 	}
 	if err != nil {
@@ -175,6 +175,17 @@ func (s *start) createOrPull(ctx context.Context) (time.Time, error) {
 	return s.createWithin(ctx, request)
 }
 
+// cutShortByContext reports whether err is a step's failure because ctx
+// ended. A refusal that came just before ctx ended is not one.
+func cutShortByContext(ctx context.Context, err error) bool {
+	switch {
+	case err == nil, ctx.Err() == nil:
+		return false
+	default:
+		return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	}
+}
+
 // createWithin creates the container inside the start timeout, and returns
 // the time the timeout ends. The timeout begins here and covers every later
 // call to the daemon, so a daemon that stops answering cannot hold a caller
@@ -183,11 +194,11 @@ func (s *start) createWithin(ctx context.Context, request dockerclient.Container
 	deadline := time.Now().Add(s.spec.StartTimeout)
 	bounded, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	err := s.c.create(bounded, request)
+	sent, err := s.c.create(bounded, request)
 	if err == nil {
 		return deadline, nil
 	}
-	if bounded.Err() != nil {
+	if sent && bounded.Err() != nil {
 		s.removeUnconfirmed(ctx)
 	}
 	failed := &StartError{Op: OpCreate, Name: s.c.name, Image: request.Image, Err: err}
@@ -201,8 +212,8 @@ func (s *start) createWithin(ctx context.Context, request dockerclient.Container
 // warns instead.
 func (s *start) removeUnconfirmed(ctx context.Context) {
 	if !s.spec.GeneratedName {
-		s.c.logger.Warn("Creating the container was cut short, so a container named "+s.c.name+" may exist. "+
-			"Remove it by hand: docker rm -fv "+s.c.name, "container", s.c.name)
+		s.c.logger.Warn("The context ended while the container was being created, so if a container named "+s.c.name+" exists, "+
+			"the daemon created it after all. Remove it by hand: docker rm -fv '"+s.c.name+"'", "container", s.c.name)
 		return
 	}
 	// ctx may have ended, so the removal uses a context that cannot be

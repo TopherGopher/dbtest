@@ -95,7 +95,8 @@ func clientOptions(c *mongod.Container) *options.ClientOptions {
 // Run starts a MongoDB container for a test and connects to it, and removes
 // it when the test ends. Any failure, Docker being unreachable included,
 // fails the test: it is never skipped. With no logger set, a start that has
-// to pull the image says so in the test's log.
+// to pull the image says so in the test's log, even when it shares the pull
+// with another start.
 func Run(tb testing.TB) *Instance {
 	tb.Helper()
 	return RunWithOptions(tb, DefaultOptions())

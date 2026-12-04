@@ -214,6 +214,27 @@ func TestWithNoPullAMissingImageFailsTheCreate(t *testing.T) {
 	assert.Equal(t, container.OpCreate, failed.Op, "creating the container")
 }
 
+// A pull's own refusal is not the context's doing, even if the context ends
+// just after it.
+func TestAPullThatFailsForItsOwnReasonIsNotReportedAsNotReady(t *testing.T) {
+	m := daemon(func(int) (dockerclient.ContainerInspect, error) { return inspected(""), nil })
+	m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
+		return "", nil, dockerclient.ErrNotFound
+	}
+	refused := errors.New("denied: the registry refuses this image")
+	ctx, cancel := context.WithCancel(t.Context())
+	s := spec(time.Second)
+	s.Pull = func(context.Context, string) (string, error) {
+		cancel()
+		return "", refused
+	}
+
+	_, err := newContainer(m).Start(ctx, s)
+
+	assert.ErrorIs(t, err, refused, "the registry's reason is kept")
+	assert.NotErrorIs(t, err, container.ErrNotReady, "and the start is not reported as having run out of time")
+}
+
 // The advice an image's package gives is about the last failure the start
 // saw, and reaches the error a caller reads.
 func TestTheAdviceIsGivenTheLastFailureAndReachesTheError(t *testing.T) {

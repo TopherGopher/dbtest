@@ -116,10 +116,11 @@
 // are running. The wait counts against the context passed to the start, not
 // against the start timeout. [SetMaxConcurrentStarts] changes the limit.
 //
-// A start that has to pull its image keeps its turn while it pulls, which
-// can take minutes, and other starts wait behind it. Call [PullImage] in
-// TestMain, so the images are on the daemon before any test starts, or give
-// the start's context a deadline that allows for the pull.
+// A start that has to pull its image holds one of the limited start slots
+// while it pulls, which can take minutes, and other starts wait behind it.
+// Call [PullImage] in TestMain, so the daemon has the images before any
+// test starts, or give the start's context a deadline that allows for the
+// pull.
 //
 // # Where to connect
 //

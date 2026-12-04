@@ -331,7 +331,7 @@ func TestACreationCutShortIsRemovedOnlyByAGeneratedName(t *testing.T) {
 			_, err := start(t, m, tc.opts.WithLogger(logger).WithStartTimeout(100*time.Millisecond))
 
 			require.ErrorIs(t, err, postgres.ErrNotReady, "the start ran out of time")
-			assert.Len(t, logger.at("warn"), tc.wantWarn, "the caller is warned only about a name they chose")
+			assert.Len(t, logger.about("warn", "container", "orders-db"), tc.wantWarn, "the caller is warned only about a name they chose")
 			createdName, _ := m.CallsTo("ContainerCreate")[0].Args[0].(string)
 			var removedByName bool
 			for _, call := range m.CallsTo("ContainerRemove") {

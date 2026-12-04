@@ -88,21 +88,21 @@ func (c *Container) Name() string {
 // ctx needs a deadline, because Stop waits for create and create waits for
 // the daemon. If Stop has already been called, create creates nothing and
 // returns an *ExitedError with Status "removed".
-func (c *Container) create(ctx context.Context, request dockerclient.ContainerConfig) error {
+func (c *Container) create(ctx context.Context, request dockerclient.ContainerConfig) (sent bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.stopped {
-		return c.removedError(nil)
+		return false, c.removedError(nil)
 	}
 	id, warnings, err := c.docker.ContainerCreate(ctx, c.name, request)
 	if err != nil {
-		return err
+		return true, err
 	}
 	c.id = id
 	for _, warning := range warnings {
 		c.logger.Warn("The Docker daemon created the container with a warning.", "container", c.name, "warning", warning)
 	}
-	return nil
+	return true, nil
 }
 
 // setBeforeRemove records what to run before Stop or the reaper removes the
@@ -136,13 +136,23 @@ func (c *Container) Stop(ctx context.Context) error {
 }
 
 // RemovalContext returns ctx, or one with a deadline of its own if ctx has
-// already ended. A test's context ends before its cleanups run, and a Stop
-// that gave up there would leave the container running behind a green test.
+// already ended. A test's context ends before its cleanups run, and a
+// shutdown's may have been cancelled by a signal. A removal that gave up
+// there would leave the container running.
 func RemovalContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if ctx.Err() == nil {
 		return ctx, func() {}
 	}
 	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+}
+
+// ReapAll removes every container that has not been stopped, as
+// ReapRunningContainers does, using RemovalContext. The signal handler calls
+// reaper.Reap itself, because it must finish within its own deadline.
+func ReapAll(ctx context.Context) error {
+	ctx, cancel := RemovalContext(ctx)
+	defer cancel()
+	return reaper.Reap(ctx)
 }
 
 // stop is Stop without the extra time for an ended context. The reaper uses

@@ -42,6 +42,7 @@ type recorder struct {
 	cleanups []func()
 	logged   []string
 	failures []string
+	errs     []error
 	failed   bool
 	skipped  bool
 }
@@ -59,7 +60,14 @@ func (r *recorder) Log(args ...any) { r.logged = append(r.logged, fmt.Sprint(arg
 
 func (r *recorder) Fail() { r.failed = true }
 
-func (r *recorder) Error(args ...any) { r.failures = append(r.failures, fmt.Sprint(args...)) }
+func (r *recorder) Error(args ...any) {
+	r.failures = append(r.failures, fmt.Sprint(args...))
+	for _, arg := range args {
+		if err, ok := arg.(error); ok {
+			r.errs = append(r.errs, err)
+		}
+	}
+}
 
 func (r *recorder) Errorf(format string, args ...any) {
 	r.failures = append(r.failures, fmt.Sprintf(format, args...))

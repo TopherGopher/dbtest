@@ -34,8 +34,8 @@ var ErrReap = errors.New("one or more teardowns failed")
 var errPanicked = errors.New("the teardown panicked")
 
 // errExited is why a teardown that ended its goroutine without returning
-// failed.
-var errExited = errors.New("the teardown ended its goroutine without returning, as t.FailNow does")
+// failed. A logger that calls t.FailNow does this.
+var errExited = errors.New("the teardown ended its goroutine without returning")
 
 // Handle identifies one registration. Handles are never reused.
 type Handle int64

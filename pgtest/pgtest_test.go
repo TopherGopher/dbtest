@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -325,17 +325,47 @@ func TestRunTellsTheTestsLogThatItIsPullingWhenNoLoggerIsSet(t *testing.T) {
 	require.Len(t, test.logged, 1, "the pull is announced once, and nothing else is logged")
 	assert.Contains(t, test.logged[0], "docker.io/library/postgres:18", "naming the image")
 	require.Len(t, test.failures, 1, "the failed start fails the test")
-	assert.True(t, strings.HasPrefix(test.failures[0], "postgres: cannot start PostgreSQL"), "in the words of the package that started the container")
+	var failed *postgres.StartError
+	require.ErrorAs(t, errors.Join(test.errs...), &failed, "the failure is the start error of the package that started the container")
+	assert.Equal(t, postgres.OpCreate, failed.Op, "and says the container could not be created")
 }
 
 // A caller who set a logger gets every line there, and the test's log stays
 // as it was.
 func TestRunLeavesTheTestsLogAloneWhenALoggerIsSet(t *testing.T) {
 	test := &recorder{TB: t}
-	opts := pgtest.DefaultOptions().WithDocker(pullThenFail(t)).WithLogger(dockerclient.NopLogger())
+	logger := &imageLogger{}
+	opts := pgtest.DefaultOptions().WithDocker(pullThenFail(t)).WithLogger(logger)
 
 	inGoroutine(func() { pgtest.RunWithOptions(test, opts) })
 	test.end()
 
 	assert.Empty(t, test.logged, "nothing goes to the test's log")
+	assert.Contains(t, logger.images(), "docker.io/library/postgres:18", "the logger gets the pulling line")
+}
+
+// imageLogger keeps the image of every info line that names one.
+type imageLogger struct {
+	mu     sync.Mutex
+	logged []any
+}
+
+func (l *imageLogger) Debug(string, ...any) {}
+func (l *imageLogger) Warn(string, ...any)  {}
+func (l *imageLogger) Error(string, ...any) {}
+
+func (l *imageLogger) Info(_ string, kv ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := 0; i+1 < len(kv); i += 2 {
+		if kv[i] == "image" {
+			l.logged = append(l.logged, kv[i+1])
+		}
+	}
+}
+
+func (l *imageLogger) images() []any {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]any(nil), l.logged...)
 }

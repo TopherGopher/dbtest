@@ -100,11 +100,7 @@ func PullImage(ctx context.Context, opts Options) error {
 //
 // Every removal is attempted, even if one fails. The error matches [ErrReap],
 // and is a [ReapError] with an entry for each container that is still there.
-func ReapRunningContainers(ctx context.Context) error {
-	ctx, cancel := container.RemovalContext(ctx)
-	defer cancel()
-	return reaper.Reap(ctx)
-}
+func ReapRunningContainers(ctx context.Context) error { return container.ReapAll(ctx) }
 
 // DisableSignalHandler stops dbtest from removing containers on SIGINT or
 // SIGTERM and then ending the process, which would skip a program's own
@@ -119,10 +115,11 @@ func DisableSignalHandler() { reaper.Disable() }
 // waits for another to return, and the wait counts against the context
 // passed to the start, not against the start timeout.
 //
-// A start that has to pull its image keeps its turn while it pulls, which
-// can take minutes, and other starts wait behind it. Call [PullImage] in
-// TestMain, so the images are on the daemon before any test starts, or give
-// the start's context a deadline that allows for the pull.
+// A start that has to pull its image holds one of the limited start slots
+// while it pulls, which can take minutes, and other starts wait behind it.
+// Call [PullImage] in TestMain, so the daemon has the images before any
+// test starts, or give the start's context a deadline that allows for the
+// pull.
 func SetMaxConcurrentStarts(n int) int { return container.SetMaxConcurrentStarts(n) }
 
 // defaultClient finds the daemon the way the docker CLI does, once for the

@@ -53,26 +53,31 @@ what to do if it affects you.
 - **`ReapRunningContainers` removes containers even if its context has ended,**
   in `mongod` and `postgres`. It takes up to 30 seconds, as `Stop` does, so a
   shutdown can pass a context that a signal has cancelled. Before, it removed
-  nothing and forgot the containers. A teardown that ends its goroutine, as
-  `t.FailNow` in a logger does, no longer makes it wait for ever.
+  nothing and stopped tracking the containers. A teardown that ends its
+  goroutine, as `t.FailNow` in a logger does, no longer makes
+  `ReapRunningContainers` hang.
 - **A start whose context ends during the image pull now matches
   `ErrNotReady`,** as it does at every other step. `errors.As` still finds the
-  pull's `*StartError` inside the `*NotReadyError`. A pull that runs out of
-  its own pull timeout is reported as before.
-- **A start cut short under a name set with `WithName` logs a warning,** at
-  warn level, that a container with that name may exist, with the
-  `docker rm -fv` command that removes it. dbtest still removes only a name it
-  generated.
+  pull's `*StartError` inside the `*NotReadyError`. A pull that fails for its
+  own reason is reported as before, and so is one that exceeds its pull
+  timeout.
+- **A start cut short under a name set with `WithName` logs a warning** that a
+  container with that name may exist, with the `docker rm -fv` command that
+  removes it. dbtest still removes only a name it generated.
 
-### `Run` says when it is pulling
+### `Run` says when the image is being pulled
 
-- **With no logger set, `Run` and `RunWithOptions` write the pulling line to
-  the test's log,** in all five packages, so a first run does not look hung.
+- **With no logger set, `Run` and `RunWithOptions` write the "image is being
+  pulled" message to the test's log,** in `mongod`, `postgres`, `mongotest`,
+  `mongotestv2` and `pgtest`, so a first run does not look hung.
 - **A failed start in `mongotest.Run`, `mongotestv2.Run` and `pgtest.Run` now
   fails the test with the message of `mongod` or `postgres`:** `mongod: cannot
   start MongoDB: ...` or `postgres: cannot start PostgreSQL: ...`. Before,
   the two MongoDB wrappers began `mongotest:` or `mongotestv2:`, and `pgtest`
-  gave the bare error. Change anything that matches on the old prefix.
+  gave the bare error. A failure to connect the wrapper's own client now reads
+  `mongotest: cannot connect to MongoDB: ...` (`mongotestv2:` in v2). Match
+  with `errors.Is` or `errors.As`, not on a prefix. If you match on the old
+  prefix, update it.
 
 ### A container for a test in one call
 

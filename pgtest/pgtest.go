@@ -96,7 +96,8 @@ func containerURIError(err error) error {
 // removes it when the test ends. Any failure fails the test, including an
 // unreachable Docker daemon: it is never skipped. A connection the test
 // still holds when it ends fails it too. With no logger set, a start that has
-// to pull the image says so in the test's log.
+// to pull the image says so in the test's log, even when it shares the pull
+// with another start.
 func Run(tb testing.TB) *Instance {
 	tb.Helper()
 	return RunWithOptions(tb, DefaultOptions())
