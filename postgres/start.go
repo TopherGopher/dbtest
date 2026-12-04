@@ -55,8 +55,7 @@ func StartWithOptions(ctx context.Context, opts Options) (*Container, error) {
 }
 
 // pullingMessage is logged at info before a pull, because a pull can take
-// minutes. Nothing is logged without WithLogger, so a first run can be
-// silent for that long.
+// minutes. Without WithLogger, only Run writes it, to the test's log.
 const pullingMessage = "The Docker daemon does not have this image yet, so it is being pulled. That happens once and can take a few minutes."
 
 // PullImage makes sure the daemon has the image a start with these options
@@ -209,6 +208,9 @@ func (c config) containerConfig(r hostaddr.Reach) dockerclient.ContainerConfig {
 func (c *Container) pullFor(cfg config, docker dockerclient.Client) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, image string) (string, error) {
 		cfg.logger.Info(pullingMessage, "image", image)
+		if cfg.pullNotice != nil {
+			cfg.pullNotice(image)
+		}
 		pulled, err := pullImage(ctx, docker, cfg, true)
 		if err != nil {
 			return "", &StartError{Op: OpPullImage, Name: c.Name(), Image: image, Err: err}

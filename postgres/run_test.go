@@ -68,3 +68,43 @@ func TestRunReportsAContainerThatCouldNotBeRemoved(t *testing.T) {
 
 	assert.ErrorIs(t, tb.failure(), refused, "the test fails with why the container stayed")
 }
+
+// A first run pulls for minutes, so with no logger the test's own log says so.
+func TestRunTellsTheTestsLogThatItIsPullingWhenNoLoggerIsSet(t *testing.T) {
+	m := pullMock(t)
+	tb := &testStandIn{TB: t}
+
+	inGoroutine(func() { postgres.RunWithOptions(tb, postgres.DefaultOptions().WithDocker(m)) })
+	t.Cleanup(tb.end)
+
+	require.False(t, tb.Failed(), "the start succeeds")
+	require.Len(t, tb.logged, 1, "the pull is announced once, and nothing else is logged")
+	assert.Contains(t, tb.logged[0], "docker.io/library/postgres:18", "naming the image")
+}
+
+// A caller who set a logger gets every line there, and the test's log stays
+// as it was.
+func TestRunLeavesTheTestsLogAloneWhenALoggerIsSet(t *testing.T) {
+	m := pullMock(t)
+	tb := &testStandIn{TB: t}
+	logger := &levelLogger{}
+
+	inGoroutine(func() { postgres.RunWithOptions(tb, postgres.DefaultOptions().WithDocker(m).WithLogger(logger)) })
+	t.Cleanup(tb.end)
+
+	require.False(t, tb.Failed(), "the start succeeds")
+	assert.Empty(t, tb.logged, "nothing goes to the test's log")
+	assert.NotEmpty(t, logger.at("info"), "the logger gets the pulling line")
+}
+
+// An image the daemon has needs no pull, so there is nothing to announce.
+func TestRunSaysNothingToTheTestsLogWhenTheImageIsPresent(t *testing.T) {
+	m, _ := readyMock(t)
+	tb := &testStandIn{TB: t}
+
+	inGoroutine(func() { postgres.RunWithOptions(tb, postgres.DefaultOptions().WithDocker(m)) })
+	t.Cleanup(tb.end)
+
+	require.False(t, tb.Failed(), "the start succeeds")
+	assert.Empty(t, tb.logged, "nothing goes to the test's log")
+}

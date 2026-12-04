@@ -77,6 +77,7 @@ func (c *Container) readyMessage() string {
 
 // pullingMessage is logged before a pull, at a level a first-time user sees:
 // a pull can take minutes, and without it a first run looks like a hang.
+// Without WithLogger, only Run writes it, to the test's log.
 const pullingMessage = "The Docker daemon does not have this image yet, so it is being pulled. That happens once and can take a few minutes."
 
 // PullImage makes sure the daemon has the image a start with these options
@@ -215,6 +216,9 @@ func (c *Container) spec(cfg config, r hostaddr.Reach) container.Spec {
 func (c *Container) pullFor(cfg config) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, image string) (string, error) {
 		c.logger.Info(pullingMessage, "image", image)
+		if cfg.pullNotice != nil {
+			cfg.pullNotice(image)
+		}
 		pulled, err := pullShared(ctx, c.docker, image, cfg, true)
 		if err != nil {
 			return "", &StartError{Op: OpPullImage, Name: c.Name(), Image: image, Err: err}

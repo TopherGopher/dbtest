@@ -3,7 +3,9 @@ package pgtest_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerapi"
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/dockermock"
 	"github.com/tophergopher/dbtest/pgtest"
 	"github.com/tophergopher/dbtest/postgres"
 )
@@ -251,4 +254,52 @@ func TestStoppingANilInstanceDoesNothing(t *testing.T) {
 
 	assert.NoError(t, inst.Stop(context.Background()), "a failed start's nil instance can be stopped from a defer")
 	assert.NoError(t, (&pgtest.Instance{}).Stop(context.Background()), "and so can an instance with no clients")
+}
+
+// pullThenFail is a daemon that lacks the image and then refuses to create
+// the container, so a start pulls and fails. Its address is its own, so no
+// other test shares its pull.
+func pullThenFail(t testing.TB) *dockermock.Mock {
+	t.Helper()
+	t.Setenv(postgres.EnvImages, "") // CI sets it for the integration tests
+	m := &dockermock.Mock{HostFunc: t.Name}
+	m.ImageInspectFunc = func(context.Context, string) (dockerclient.ImageInspect, error) {
+		return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
+	}
+	creates := 0
+	m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
+		creates++
+		if creates == 1 {
+			return "", nil, dockerclient.ErrNotFound
+		}
+		return "", nil, errors.New("the daemon refused the create")
+	}
+	return m
+}
+
+// A first run pulls for minutes, so with no logger the test's own log says
+// so, and a failed start reports itself in the words of the package that
+// started the container.
+func TestRunTellsTheTestsLogThatItIsPullingWhenNoLoggerIsSet(t *testing.T) {
+	test := &recorder{TB: t}
+
+	inGoroutine(func() { pgtest.RunWithOptions(test, pgtest.DefaultOptions().WithDocker(pullThenFail(t))) })
+	test.end()
+
+	require.Len(t, test.logged, 1, "the pull is announced once, and nothing else is logged")
+	assert.Contains(t, test.logged[0], "docker.io/library/postgres:18", "naming the image")
+	require.Len(t, test.failures, 1, "the failed start fails the test")
+	assert.True(t, strings.HasPrefix(test.failures[0], "postgres: cannot start PostgreSQL"), "in the words of the package that started the container")
+}
+
+// A caller who set a logger gets every line there, and the test's log stays
+// as it was.
+func TestRunLeavesTheTestsLogAloneWhenALoggerIsSet(t *testing.T) {
+	test := &recorder{TB: t}
+	opts := pgtest.DefaultOptions().WithDocker(pullThenFail(t)).WithLogger(dockerclient.NopLogger())
+
+	inGoroutine(func() { pgtest.RunWithOptions(test, opts) })
+	test.end()
+
+	assert.Empty(t, test.logged, "nothing goes to the test's log")
 }

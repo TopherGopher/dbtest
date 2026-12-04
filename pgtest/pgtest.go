@@ -82,7 +82,8 @@ func StartWithOptions(ctx context.Context, opts Options) (*Instance, error) {
 // Run starts a PostgreSQL container for a test and connects to it, and
 // removes it when the test ends. Any failure fails the test, including an
 // unreachable Docker daemon: it is never skipped. A connection the test
-// still holds when it ends fails it too.
+// still holds when it ends fails it too. With no logger set, a start that has
+// to pull the image says so in the test's log.
 func Run(tb testing.TB) *Instance {
 	tb.Helper()
 	return RunWithOptions(tb, DefaultOptions())
@@ -91,15 +92,17 @@ func Run(tb testing.TB) *Instance {
 // RunWithOptions is Run with options.
 func RunWithOptions(tb testing.TB, opts Options) *Instance {
 	tb.Helper()
-	inst, err := StartWithOptions(tb.Context(), opts)
+	c := postgres.RunWithOptions(tb, opts)
+	inst, err := Attach(tb.Context(), c.URI())
 	if err != nil {
 		tb.Fatal(err)
 	}
-	// The test's context has ended by the time cleanup runs; Stop removes
-	// the container all the same.
+	inst.Container = c
+	// postgres.RunWithOptions removes the container. This cleanup runs before
+	// it, so the clients are closed first.
 	tb.Cleanup(func() {
 		tb.Helper()
-		if err := inst.Stop(context.Background()); err != nil {
+		if err := inst.closeClients(); err != nil {
 			tb.Error(err)
 		}
 	})
@@ -155,9 +158,14 @@ func (inst *Instance) Stop(ctx context.Context) error {
 	if inst == nil {
 		return nil
 	}
-	var err error
+	return errors.Join(inst.closeClients(), inst.Container.Stop(ctx))
+}
+
+// closeClients closes the pool and the DB once, however often it is called,
+// and reports a connection the test still holds.
+func (inst *Instance) closeClients() error {
 	if inst.stopped.CompareAndSwap(false, true) && inst.Pool != nil {
-		err = closeClients(inst.DB, inst.Pool)
+		return closeClients(inst.DB, inst.Pool)
 	}
-	return errors.Join(err, inst.Container.Stop(ctx))
+	return nil
 }

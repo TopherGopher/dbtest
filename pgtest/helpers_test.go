@@ -41,6 +41,7 @@ type recorder struct {
 	testing.TB
 	name     string
 	cleanups []func()
+	logged   []string
 	failures []string
 	failed   bool
 	skipped  bool
@@ -54,6 +55,8 @@ func (r *recorder) Name() string {
 }
 
 func (r *recorder) Cleanup(f func()) { r.cleanups = append(r.cleanups, f) }
+
+func (r *recorder) Log(args ...any) { r.logged = append(r.logged, fmt.Sprint(args...)) }
 
 func (r *recorder) Fail() { r.failed = true }
 

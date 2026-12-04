@@ -2,6 +2,7 @@ package mongotestv2_test
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tophergopher/dbtest/dockerapi"
 	"github.com/tophergopher/dbtest/dockerclient"
+	"github.com/tophergopher/dbtest/dockermock"
 	"github.com/tophergopher/dbtest/mongod"
 	"github.com/tophergopher/dbtest/mongotestv2"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -160,4 +162,52 @@ func TestStoppingANilInstanceDoesNothing(t *testing.T) {
 	var inst *mongotestv2.Instance
 
 	assert.NoError(t, inst.Stop(context.Background()), "a failed start's nil instance can be stopped from a defer")
+}
+
+// pullThenFail is a daemon that lacks the image and then refuses to create
+// the container, so a start pulls and fails. Its address is its own, so no
+// other test shares its pull.
+func pullThenFail(t testing.TB) *dockermock.Mock {
+	t.Helper()
+	t.Setenv(mongod.EnvImages, "") // CI sets it for the integration tests
+	m := &dockermock.Mock{HostFunc: t.Name}
+	m.ImageInspectFunc = func(context.Context, string) (dockerclient.ImageInspect, error) {
+		return dockerclient.ImageInspect{}, dockerclient.ErrNotFound
+	}
+	creates := 0
+	m.ContainerCreateFunc = func(context.Context, string, dockerclient.ContainerConfig) (string, []string, error) {
+		creates++
+		if creates == 1 {
+			return "", nil, dockerclient.ErrNotFound
+		}
+		return "", nil, errors.New("the daemon refused the create")
+	}
+	return m
+}
+
+// A first run pulls for minutes, so with no logger the test's own log says
+// so, and a failed start reports itself in the words of the package that
+// started the container.
+func TestRunTellsTheTestsLogThatItIsPullingWhenNoLoggerIsSet(t *testing.T) {
+	test := &recorder{TB: t}
+
+	inGoroutine(func() { mongotestv2.RunWithOptions(test, mongotestv2.DefaultOptions().WithDocker(pullThenFail(t))) })
+	test.end()
+
+	require.Len(t, test.logged, 1, "the pull is announced once, and nothing else is logged")
+	assert.Contains(t, test.logged[0], "docker.io/library/mongo:8.0", "naming the image")
+	require.Len(t, test.failures, 1, "the failed start fails the test")
+	assert.True(t, strings.HasPrefix(test.failures[0], "mongod: cannot start MongoDB"), "in the words of the package that started the container")
+}
+
+// A caller who set a logger gets every line there, and the test's log stays
+// as it was.
+func TestRunLeavesTheTestsLogAloneWhenALoggerIsSet(t *testing.T) {
+	test := &recorder{TB: t}
+	opts := mongotestv2.DefaultOptions().WithDocker(pullThenFail(t)).WithLogger(dockerclient.NopLogger())
+
+	inGoroutine(func() { mongotestv2.RunWithOptions(test, opts) })
+	test.end()
+
+	assert.Empty(t, test.logged, "nothing goes to the test's log")
 }
