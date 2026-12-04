@@ -289,3 +289,17 @@ func BenchmarkDemux(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkWriteTar(b *testing.B) {
+	files := []dockerclient.File{
+		{Name: "mongo-tls/server.pem", Mode: 0o644, Content: bytes.Repeat([]byte("x"), 4096)},
+		{Name: "mongo-tls/ca.pem", Mode: 0o644, Content: bytes.Repeat([]byte("y"), 2048)},
+	}
+	b.SetBytes(4096 + 2048)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := dockerclient.WriteTar(io.Discard, files); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

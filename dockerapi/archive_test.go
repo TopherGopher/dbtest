@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tophergopher/dbtest/dockerclient"
 	"github.com/tophergopher/dbtest/dockermock"
 )
 
@@ -38,21 +39,6 @@ func readTar(t testing.TB, b []byte) []tarEntry {
 		got = append(got, tarEntry{h.Name, h.Mode, h.Typeflag, string(body)})
 	}
 	return got
-}
-
-func TestWriteTarStreamsToWriter(t *testing.T) {
-	var buf bytes.Buffer
-	err := writeTar(&buf, []File{
-		{Name: "mongo-tls/server.pem", Mode: 0o644, Content: []byte("cert+key")},
-		{Name: "mongo-tls/ca.pem", Mode: 0o600, Content: []byte("ca")},
-	})
-	require.NoError(t, err, "writing a tar with two files under one directory")
-	want := []tarEntry{
-		{"mongo-tls/", 0o755, tar.TypeDir, ""},
-		{"mongo-tls/server.pem", 0o644, tar.TypeReg, "cert+key"},
-		{"mongo-tls/ca.pem", 0o600, tar.TypeReg, "ca"},
-	}
-	assert.Equal(t, want, readTar(t, buf.Bytes()), "the archive must hold the directory entry first, then the files in order with their modes and content")
 }
 
 func TestCopyToContainerSendsTarStream(t *testing.T) {
@@ -89,7 +75,7 @@ func TestCopyArchiveToContainerTakesAnyReader(t *testing.T) {
 	fd, c := newImageClient(t)
 	fd.Handle("PUT", "/containers/{id}/archive", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	var buf bytes.Buffer
-	require.NoError(t, writeTar(&buf, []File{{Name: "x", Content: []byte("1")}}), "building a caller-side archive")
+	require.NoError(t, dockerclient.WriteTar(&buf, []File{{Name: "x", Content: []byte("1")}}), "building a caller-side archive")
 	require.NoError(t, c.CopyArchiveToContainer(context.Background(), "abc", "/tmp", &buf), "a caller-provided tar stream is uploaded as is")
 	assert.Equal(t, "x", readTar(t, fd.Requests()[1].Body)[0].name, "the caller's archive arrives unchanged")
 	err := c.CopyArchiveToContainer(context.Background(), "abc", "/tmp", nil)

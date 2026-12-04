@@ -5,6 +5,16 @@ what to do if it affects you.
 
 ## Unreleased
 
+### The two Docker clients share their tar writer and exit-code wait
+
+- **`dockerclient.WriteTar(w, files)` builds the tar archive that copies
+  files into a container,** and **`dockerclient.WaitExecExit(ctx, c, execID)`
+  waits for a command's exit code after its output closes.** `dockerapi`
+  and `mobyclient` each had a copy; both now call these. Nothing changes for
+  a caller of either client.
+- **`mobyclient` no longer negotiates the API version inside `ExecCreate`.**
+  Docker's client always knows its version, so the branch never ran.
+
 ### Both Docker clients report four failures the same way
 
 - **A context that ends during a pull is the context's error in both clients,**

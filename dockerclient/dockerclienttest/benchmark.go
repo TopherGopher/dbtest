@@ -264,12 +264,9 @@ func benchConfig() dockerclient.ContainerConfig {
 func benchArchive(b testing.TB, size int) []byte {
 	b.Helper()
 	var buf bytes.Buffer
-	tw := newTarWriter(&buf)
-	if err := tw.write("payload", bytes.Repeat([]byte("x"), size)); err != nil {
+	files := []dockerclient.File{{Name: "payload", Content: bytes.Repeat([]byte("x"), size)}}
+	if err := dockerclient.WriteTar(&buf, files); err != nil {
 		b.Fatalf("building the benchmark archive: %v", err)
-	}
-	if err := tw.close(); err != nil {
-		b.Fatalf("closing the benchmark archive: %v", err)
 	}
 	return buf.Bytes()
 }

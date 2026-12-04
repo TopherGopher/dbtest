@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/tophergopher/dbtest/dockerclient"
 )
 
 // Benchmarks measure this client's own cost: building the request, encoding
@@ -320,7 +322,7 @@ func BenchmarkCopyToContainer(b *testing.B) {
 
 func BenchmarkCopyArchiveToContainer(b *testing.B) {
 	var archive bytes.Buffer
-	if err := writeTar(&archive, []File{{Name: "seed.js", Content: bytes.Repeat([]byte("z"), 64<<10)}}); err != nil {
+	if err := dockerclient.WriteTar(&archive, []File{{Name: "seed.js", Content: bytes.Repeat([]byte("z"), 64<<10)}}); err != nil {
 		b.Fatal(err)
 	}
 	body := archive.Bytes()
@@ -335,20 +337,6 @@ func BenchmarkCopyArchiveToContainer(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		if err := c.CopyArchiveToContainer(ctx, "c0ffee1234ab", "/tmp", bytes.NewReader(body)); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkWriteTar(b *testing.B) {
-	files := []File{
-		{Name: "mongo-tls/server.pem", Mode: 0o644, Content: bytes.Repeat([]byte("x"), 4096)},
-		{Name: "mongo-tls/ca.pem", Mode: 0o644, Content: bytes.Repeat([]byte("y"), 2048)},
-	}
-	b.SetBytes(4096 + 2048)
-	b.ReportAllocs()
-	for b.Loop() {
-		if err := writeTar(io.Discard, files); err != nil {
 			b.Fatal(err)
 		}
 	}
