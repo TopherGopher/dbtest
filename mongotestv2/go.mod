@@ -1,6 +1,6 @@
 module github.com/tophergopher/dbtest/mongotestv2
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/stretchr/testify v1.12.1
