@@ -97,7 +97,7 @@ before=$(mktemp -d) after=$(mktemp -d)
   When Go releases 1.28, the `go` lines move to the latest 1.27 patch and the
   test matrix in `.github/workflows/go.yml` to `1.27.x` and `1.28.x`. CI fails
   when two `go` lines differ or a `go.mod` has a `toolchain` line. Run
-  commands with `GOTOOLCHAIN=go1.26.11`, for example, to use exactly that
+  commands with `GOTOOLCHAIN=go1.26.12`, for example, to use exactly that
   release.
 - **A module's tests see your uncommitted root changes; its users do not.**
   Each module other than the root has a `replace` pointing at the repository
