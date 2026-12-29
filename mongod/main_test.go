@@ -1,7 +1,10 @@
 package mongod_test
 
 import (
+	"flag"
 	"os"
+	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/tophergopher/dbtest/mongod"
@@ -30,5 +33,18 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv(mongod.EnvHostIP, "127.0.0.1"); err != nil {
 		panic("mongod tests: cannot set " + mongod.EnvHostIP + ": " + err.Error())
 	}
+	limitParallelTests()
 	os.Exit(m.Run())
+}
+
+// limitParallelTests lets half as many parallel tests run at once as Go's
+// default of one for each CPU. The integration tests start containers, which
+// need CPUs of their own, and with the default the starts slowed each other
+// until tests failed. A -parallel flag on the command line still wins,
+// because m.Run parses the flags after this.
+func limitParallelTests() {
+	half := max(1, runtime.GOMAXPROCS(0)/2)
+	if err := flag.Set("test.parallel", strconv.Itoa(half)); err != nil {
+		panic("mongod tests: cannot limit parallel tests: " + err.Error())
+	}
 }

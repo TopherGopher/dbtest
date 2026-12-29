@@ -14,8 +14,8 @@ import (
 )
 
 // The limit on starts at once is for the whole process, so these tests set
-// it and put the previous one back. No test in this package runs in
-// parallel.
+// it and put the previous one back. A test that calls limitStarts must not
+// be parallel, since a parallel test could start while the limit is changed.
 
 // limitStarts sets the limit for one test.
 func limitStarts(t testing.TB, n int) {
