@@ -172,8 +172,9 @@ func connect(ctx context.Context, config *pgxpool.Config) (*pgxpool.Pool, error)
 }
 
 // URI returns the connection string the instance connected with. It
-// includes the password, so keep it out of logs.
-func (inst *Instance) URI() string { return inst.config.ConnString() }
+// includes the password, so keep it out of logs. Any pgxpool setting is
+// removed, so a client other than pgxpool can read it.
+func (inst *Instance) URI() string { return withoutPoolSettings(inst.config.ConnString()) }
 
 // Stop closes DB and Pool, then removes the container if the instance started
 // one. If a connection is still in use, Stop does not wait for it: it returns
