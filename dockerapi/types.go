@@ -53,7 +53,7 @@ type (
 	ConnectionError = dockerclient.ConnectionError
 	// APIVersionError is a version mismatch with the daemon.
 	APIVersionError = dockerclient.APIVersionError
-	// StreamError is a malformed exec stream, or an error inside one.
+	// StreamError is a malformed stream, or an error inside one.
 	StreamError = dockerclient.StreamError
 	// PullError is a failure reported inside a pull progress stream.
 	PullError = dockerclient.PullError

@@ -274,6 +274,26 @@ func ValidateFiles(files []File) error {
 		if f.Mode&^fs.ModePerm != 0 {
 			return InvalidArgument("file mode", f.Mode.String(), "only permission bits are allowed (no type, setuid, setgid or sticky bits)", "Use a value like 0o644 or 0o600, or 0 for the default 0o644")
 		}
+		if err := validateContent(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateContent checks how a file supplies its bytes: Content or Reader,
+// and a size that can be found for a Reader.
+func validateContent(f File) error {
+	switch {
+	case f.Content != nil && f.Reader != nil:
+		return InvalidArgument("file content", f.Name, "both Content and Reader are set", "Set one of them")
+	case f.Size < 0:
+		return InvalidArgument("file size", strconv.FormatInt(f.Size, 10), "it is negative", "Set Size to the number of bytes Reader yields, or leave it 0")
+	case f.Size != 0 && f.Reader == nil:
+		return InvalidArgument("file size", f.Name, "Size is set but there is no Reader", "Set Reader, or leave Size 0 and set Content")
+	}
+	if _, err := fileSize(f); err != nil {
+		return InvalidArgument("file reader", f.Name, "its size cannot be found", "Set Size to the number of bytes Reader yields, or pass an *os.File or a *bytes.Buffer")
 	}
 	return nil
 }

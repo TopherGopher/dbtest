@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+
+	"github.com/tophergopher/dbtest/dockerclient"
 )
 
 // createResponse is the body of a successful POST /containers/create.
@@ -136,7 +138,7 @@ func (c *Client) ContainerLogsTo(ctx context.Context, id string, stdout, stderr 
 	default:
 		return unexpectedStatus(http.MethodGet, path, resp.StatusCode)
 	}
-	if err := demux(resp.Body, stdout, stderr); err != nil {
+	if err := dockerclient.Demux(resp.Body, stdout, stderr); err != nil {
 		return ctxErr(ctx, err)
 	}
 	return nil
@@ -168,7 +170,7 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 		return unexpectedStatus(http.MethodGet, path, resp.StatusCode)
 	}
 	if err := decodeReply(resp.Body, out); err != nil {
-		return decodeError(http.MethodGet, path, err)
+		return ctxErr(ctx, decodeError(http.MethodGet, path, err))
 	}
 	return nil
 }

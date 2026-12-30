@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/tophergopher/dbtest/dockerclient"
 )
 
 // Benchmarks measure this client's own cost: building the request, encoding
@@ -320,7 +322,7 @@ func BenchmarkCopyToContainer(b *testing.B) {
 
 func BenchmarkCopyArchiveToContainer(b *testing.B) {
 	var archive bytes.Buffer
-	if err := writeTar(&archive, []File{{Name: "seed.js", Content: bytes.Repeat([]byte("z"), 64<<10)}}); err != nil {
+	if err := dockerclient.WriteTar(&archive, []File{{Name: "seed.js", Content: bytes.Repeat([]byte("z"), 64<<10)}}); err != nil {
 		b.Fatal(err)
 	}
 	body := archive.Bytes()
@@ -335,20 +337,6 @@ func BenchmarkCopyArchiveToContainer(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		if err := c.CopyArchiveToContainer(ctx, "c0ffee1234ab", "/tmp", bytes.NewReader(body)); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkWriteTar(b *testing.B) {
-	files := []File{
-		{Name: "mongo-tls/server.pem", Mode: 0o644, Content: bytes.Repeat([]byte("x"), 4096)},
-		{Name: "mongo-tls/ca.pem", Mode: 0o644, Content: bytes.Repeat([]byte("y"), 2048)},
-	}
-	b.SetBytes(4096 + 2048)
-	b.ReportAllocs()
-	for b.Loop() {
-		if err := writeTar(io.Discard, files); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -435,25 +423,6 @@ func BenchmarkExec(b *testing.B) {
 		}
 		if res.ExitCode != 0 {
 			b.Fatalf("unexpected exit code %d", res.ExitCode)
-		}
-	}
-}
-
-func BenchmarkDemux(b *testing.B) {
-	// The multiplexed stream decoder on its own, with stdout and stderr
-	// interleaved in 32 KiB frames.
-	var stream bytes.Buffer
-	payload := strings.Repeat("x", 32<<10)
-	for range 16 {
-		stream.Write(benchFrame(streamStdout, payload))
-		stream.Write(benchFrame(streamStderr, "warning\n"))
-	}
-	body := stream.Bytes()
-	b.SetBytes(int64(len(body)))
-	b.ReportAllocs()
-	for b.Loop() {
-		if err := demux(bytes.NewReader(body), io.Discard, io.Discard); err != nil {
-			b.Fatal(err)
 		}
 	}
 }
@@ -625,7 +594,7 @@ func execFakeServer(b *testing.B, output int) string {
 		}
 		defer conn.Close()
 		rw.WriteString("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\n\r\n")
-		rw.Write(benchFrame(streamStdout, payload))
+		rw.Write(benchFrame(1, payload))
 		rw.Flush()
 	})
 	return srv.host

@@ -1,6 +1,8 @@
 package dockerclient_test
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -450,4 +452,31 @@ func ExampleCheckDestDir() {
 	// ""             rejected
 	// "relative"     rejected
 	// "/etc/../root" rejected
+}
+
+func ExampleStreamFiles() {
+	// The send function here prints what it reads, in place of an upload.
+	files := []dockerclient.File{
+		{Name: "conf/a.txt", Content: []byte("from a slice")},
+		{Name: "conf/b.txt", Reader: bytes.NewBufferString("from a buffer")},
+	}
+	err := dockerclient.StreamFiles(files, func(archive io.Reader) error {
+		tr := tar.NewReader(archive)
+		for {
+			hdr, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			fmt.Println(hdr.Name, hdr.Size)
+		}
+	})
+	fmt.Println(err)
+	// Output:
+	// conf/ 0
+	// conf/a.txt 12
+	// conf/b.txt 13
+	// <nil>
 }

@@ -33,7 +33,7 @@ func (c *Client) ImagePull(ctx context.Context, ref string) error {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
-		return &dockerclient.PullError{Ref: ref, Message: err.Error(), Err: err}
+		return &dockerclient.PullError{Ref: ref, Message: err.Error()}
 	}
 	return nil
 }

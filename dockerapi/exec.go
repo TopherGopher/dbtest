@@ -7,7 +7,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
+
+	"github.com/tophergopher/dbtest/dockerclient"
 )
 
 // execCreateRequest is the body of POST /containers/{id}/exec.
@@ -141,7 +142,7 @@ func (c *Client) ExecStartTo(ctx context.Context, execID string, stdout, stderr 
 	// daemons before API 1.42 always sent application/vnd.docker.raw-stream
 	// even for multiplexed output. We never request a TTY, so the stream is
 	// always framed and is always demultiplexed.
-	if err := demux(stream, stdout, stderr); err != nil {
+	if err := dockerclient.Demux(stream, stdout, stderr); err != nil {
 		return ctxErr(ctx, err)
 	}
 	return nil
@@ -178,10 +179,6 @@ func (c *Client) ExecInspect(ctx context.Context, execID string) (ExecInspect, e
 	return out, err
 }
 
-// execExitWait bounds how long Exec waits for the daemon to report the exit
-// code after the output stream has closed.
-const execExitWait = 5 * time.Second
-
 // Exec runs cmd inside a container, waits for it to finish and returns its
 // output and exit code. A non-zero exit code is reported in the result, not
 // as an error. Output is collected in memory; use ExecCreate, ExecStartTo
@@ -199,26 +196,7 @@ func (c *Client) Exec(ctx context.Context, containerID string, cmd ...string) (E
 		return ExecResult{}, err
 	}
 	res := ExecResult{Stdout: out.String(), Stderr: errOut.String()}
-
-	// The daemon can report the process as running for a moment after the
-	// stream closes; poll briefly for the exit code.
-	deadline := time.Now().Add(execExitWait)
-	for {
-		ins, err := c.ExecInspect(ctx, execID)
-		if err != nil {
-			return res, err
-		}
-		if !ins.Running {
-			res.ExitCode = ins.ExitCode
-			return res, nil
-		}
-		if time.Now().After(deadline) {
-			return res, &StreamError{Problem: "exec " + execID + " was still running " + execExitWait.String() + " after its output closed; the process may be detached from its stdio, check it with `docker exec` by hand", Err: ErrExecUnfinished}
-		}
-		select {
-		case <-ctx.Done():
-			return res, ctx.Err()
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
+	code, err := dockerclient.WaitExecExit(ctx, c, execID)
+	res.ExitCode = code
+	return res, err
 }

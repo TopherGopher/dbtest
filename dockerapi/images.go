@@ -46,7 +46,10 @@ func (c *Client) ImagePull(ctx context.Context, ref string) error {
 	if resp.StatusCode != http.StatusOK {
 		return c.statusError(resp, http.MethodPost, "/images/create")
 	}
-	return drainPullStream(bufio.NewScanner(resp.Body), ref)
+	if err := drainPullStream(bufio.NewScanner(resp.Body), ref); err != nil {
+		return ctxErr(ctx, err)
+	}
+	return nil
 }
 
 // drainPullStream reads the daemon's newline-delimited JSON progress

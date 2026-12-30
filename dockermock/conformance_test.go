@@ -16,6 +16,7 @@ func TestFakeConformance(t *testing.T) {
 		f := dockermock.NewFake()
 		f.ImageUser, f.Health = dockerclienttest.TestImageUser, dockerclienttest.TestImageHealth
 		f.Log, f.ErrLog = dockerclienttest.TestContainerLog, dockerclienttest.TestContainerErrLog
+		f.PullFunc, f.ExecFunc = dockerclienttest.TestPullFunc, dockerclienttest.TestExecFunc
 		return f
 	})
 }

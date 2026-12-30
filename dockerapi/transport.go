@@ -3,12 +3,15 @@ package dockerapi
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tophergopher/dbtest/dockerclient"
 )
 
 // DummyHost is the Host header used for requests over a unix socket. The
@@ -177,13 +180,13 @@ func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	if c.endpoint.scheme == "unix" {
 		conn, err := d.DialContext(ctx, "unix", c.endpoint.addr)
 		if err != nil {
-			return nil, wrapConnError(c.host, err)
+			return nil, c.dialError(err)
 		}
 		return conn, nil
 	}
 	conn, err := d.DialContext(ctx, "tcp", c.endpoint.addr)
 	if err != nil {
-		return nil, wrapConnError(c.host, err)
+		return nil, c.dialError(err)
 	}
 	if tcpConn, ok := conn.(*net.TCPConn); ok {
 		// Long-running commands with no output must not trip idle timeouts
@@ -202,7 +205,23 @@ func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	tc := tls.Client(conn, cfg)
 	if err := tc.HandshakeContext(ctx); err != nil {
 		_ = conn.Close()
-		return nil, wrapConnError(c.host, err)
+		return nil, c.dialError(err)
 	}
 	return tc, nil
+}
+
+// dialError reports a failed dial as a connection failure, whatever its
+// cause, because nothing was sent yet. A context error is left as it is.
+func (c *Client) dialError(err error) error {
+	err = wrapConnError(c.host, err)
+	if errors.Is(err, dockerclient.ErrConnectionFailed) || isContextError(err) {
+		return err
+	}
+	return dockerclient.ConnectionFailed(c.host, dockerclient.RootCause(err).Error(),
+		"Check that the daemon is running at that address and that its TLS settings match the client's", err)
+}
+
+// isContextError reports whether err is a context cancellation or deadline.
+func isContextError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }

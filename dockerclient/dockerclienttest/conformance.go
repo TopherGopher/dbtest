@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/tophergopher/dbtest/dockerclient"
@@ -36,6 +39,43 @@ const (
 	// stderr. A dockermock.Fake takes it in its ErrLog field.
 	TestContainerErrLog = "about to fork child process\n"
 )
+
+const (
+	// TestFailingImage is an image whose pull TestPullFunc fails.
+	TestFailingImage = "mongo:no-such-tag"
+	// TestFailingCommand is a command that TestExecFunc fails with
+	// TestFailingExitCode.
+	TestFailingCommand = "false"
+	// TestFailingExitCode is the exit code of TestFailingCommand.
+	TestFailingExitCode = 1
+	// TestExecStdout is what TestExecFunc has any other command write to
+	// stdout.
+	TestExecStdout = "hello\n"
+	// TestExecStderr is what TestExecFunc has any other command write to
+	// stderr.
+	TestExecStderr = "a warning\n"
+)
+
+// TestPullFunc is the PullFunc a dockermock.Fake needs for the suite. The
+// suite cannot make a pull fail through the client, so the Fake is told: it
+// fails a pull of TestFailingImage the way a registry's refusal does.
+func TestPullFunc(ref string) error {
+	if ref != TestFailingImage {
+		return nil
+	}
+	return &dockerclient.PullError{Ref: ref, Message: "manifest for " + ref + " not found: manifest unknown"}
+}
+
+// TestExecFunc is the ExecFunc a dockermock.Fake needs for the suite. The
+// suite cannot set a command's output through the client, so the Fake is
+// told: TestFailingCommand exits with TestFailingExitCode, and any other
+// command writes TestExecStdout and TestExecStderr and exits 0.
+func TestExecFunc(_ string, cmd []string) dockerclient.ExecResult {
+	if len(cmd) > 0 && cmd[0] == TestFailingCommand {
+		return dockerclient.ExecResult{ExitCode: TestFailingExitCode}
+	}
+	return dockerclient.ExecResult{Stdout: TestExecStdout, Stderr: TestExecStderr}
+}
 
 // Conformance runs every behaviour assertion against one implementation.
 func Conformance(t *testing.T, newClient Factory) {
@@ -69,6 +109,155 @@ func Conformance(t *testing.T, newClient Factory) {
 	t.Run("mounts the named volume it is given", func(t *testing.T) {
 		conformanceVolume(t, newClient(t))
 	})
+	t.Run("reports a failed pull as ErrPull", func(t *testing.T) {
+		conformancePullFailure(t, newClient(t))
+	})
+	t.Run("copies files from a reader", func(t *testing.T) {
+		conformanceCopyReaders(t, newClient(t))
+	})
+	t.Run("refuses a name that is in use", func(t *testing.T) {
+		conformanceNameInUse(t, newClient(t))
+	})
+	t.Run("refuses an exec in a container that is not running", func(t *testing.T) {
+		conformanceExecNeedsRunning(t, newClient(t))
+	})
+	t.Run("returns the error of a cancelled context", func(t *testing.T) {
+		conformanceCancelled(t, newClient(t))
+	})
+}
+
+// conformanceCopyReaders checks that a file can be streamed from a
+// *bytes.Buffer and from an *os.File without giving its size, and that a
+// reader whose size cannot be found is refused before anything is sent.
+func conformanceCopyReaders(t testing.TB, c dockerclient.Client) {
+	ctx := context.Background()
+	id := createRunning(t, c)
+	disk, err := os.CreateTemp("", "dbtest-conformance")
+	if err != nil {
+		t.Fatalf("creating a temporary file: %v", err)
+	}
+	defer os.Remove(disk.Name())
+	defer disk.Close()
+	if _, err := disk.WriteString("from a file"); err != nil {
+		t.Fatalf("filling the temporary file: %v", err)
+	}
+	if _, err := disk.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("rewinding the temporary file: %v", err)
+	}
+	files := []dockerclient.File{
+		{Name: "streamed/buffer", Reader: bytes.NewBufferString("from a buffer")},
+		{Name: "streamed/file", Reader: disk},
+	}
+	if err := c.CopyToContainer(ctx, id, "/tmp", files); err != nil {
+		t.Errorf("copying a *bytes.Buffer and an *os.File with no Size must succeed, got %v", err)
+	}
+	unsized := []dockerclient.File{{Name: "streamed/unsized", Reader: io.MultiReader(strings.NewReader("x"))}}
+	if err := c.CopyToContainer(ctx, id, "/tmp", unsized); !errors.Is(err, dockerclient.ErrInvalidArgument) {
+		t.Errorf("a reader whose size cannot be found must be ErrInvalidArgument, got %v", err)
+	}
+}
+
+// conformancePullFailure checks that a pull the daemon reports as failed is
+// an ErrPull, and leaves no image behind.
+func conformancePullFailure(t testing.TB, c dockerclient.Client) {
+	ctx := context.Background()
+	if err := c.ImagePull(ctx, TestFailingImage); !errors.Is(err, dockerclient.ErrPull) {
+		t.Errorf("a pull the daemon reports as failed must report ErrPull, got %v", err)
+	}
+	if _, err := c.ImageInspect(ctx, TestFailingImage); !dockerclient.IsNotFound(err) {
+		t.Errorf("a failed pull must leave no image, so inspecting it must report ErrNotFound, got %v", err)
+	}
+}
+
+// conformanceNameInUse checks that a second container cannot take a name,
+// and that the name finds the container that has it.
+func conformanceNameInUse(t testing.TB, c dockerclient.Client) {
+	ctx := context.Background()
+	const name = "dbtest-conformance-name"
+	if err := c.ImagePull(ctx, TestImage); err != nil {
+		t.Fatalf("pulling %s: %v", TestImage, err)
+	}
+	cfg := dockerclient.ContainerConfig{Image: TestImage}
+	id, _, err := c.ContainerCreate(ctx, name, cfg)
+	if err != nil {
+		t.Fatalf("creating a container named %s: %v", name, err)
+	}
+	if _, _, err := c.ContainerCreate(ctx, name, cfg); !errors.Is(err, dockerclient.ErrConflict) {
+		t.Errorf("a second container with the name %s must report ErrConflict, got %v", name, err)
+	}
+	info, err := c.ContainerInspect(ctx, name)
+	if err != nil {
+		t.Fatalf("inspecting a container by its name: %v", err)
+	}
+	if info.ID != id {
+		t.Errorf("inspecting by name must return the container created under it: want %s, got %s", id, info.ID)
+	}
+}
+
+// conformanceExecNeedsRunning checks that a daemon refuses a command in a
+// container that was created but never started.
+func conformanceExecNeedsRunning(t testing.TB, c dockerclient.Client) {
+	ctx := context.Background()
+	if err := c.ImagePull(ctx, TestImage); err != nil {
+		t.Fatalf("pulling %s: %v", TestImage, err)
+	}
+	id, _, err := c.ContainerCreate(ctx, "", dockerclient.ContainerConfig{Image: TestImage})
+	if err != nil {
+		t.Fatalf("creating a container: %v", err)
+	}
+	_, err = c.ExecCreate(ctx, id, dockerclient.ExecConfig{Cmd: []string{"true"}})
+	if !errors.Is(err, dockerclient.ErrConflict) {
+		t.Errorf("an exec in a container that is not running must report ErrConflict, got %v", err)
+	}
+}
+
+// conformanceCancelled checks that every call refuses a context that has
+// ended, and that a refused call changes nothing.
+func conformanceCancelled(t testing.TB, c dockerclient.Client) {
+	live := context.Background()
+	id := createRunning(t, c)
+	execID, err := c.ExecCreate(live, id, dockerclient.ExecConfig{Cmd: []string{"true"}})
+	if err != nil {
+		t.Fatalf("creating an exec in %s: %v", id, err)
+	}
+	ctx, cancel := context.WithCancel(live)
+	cancel()
+	checks := map[string]func() error{
+		"ImagePull":    func() error { return c.ImagePull(ctx, TestImage) },
+		"ImageInspect": func() error { _, err := c.ImageInspect(ctx, TestImage); return err },
+		"ContainerCreate": func() error {
+			_, _, err := c.ContainerCreate(ctx, "dbtest-cancelled", dockerclient.ContainerConfig{Image: TestImage})
+			return err
+		},
+		"ContainerStart":   func() error { return c.ContainerStart(ctx, id) },
+		"ContainerRemove":  func() error { return c.ContainerRemove(ctx, id, dockerclient.RemoveOptions{Force: true}) },
+		"ContainerInspect": func() error { _, err := c.ContainerInspect(ctx, id); return err },
+		"ContainerLogsTo":  func() error { return c.ContainerLogsTo(ctx, id, nil, nil) },
+		"ContainerTop":     func() error { _, err := c.ContainerTop(ctx, id); return err },
+		"CopyToContainer": func() error {
+			return c.CopyToContainer(ctx, id, "/tmp", []dockerclient.File{{Name: "a", Content: []byte("a")}})
+		},
+		"CopyArchiveToContainer": func() error { return c.CopyArchiveToContainer(ctx, id, "/tmp", bytes.NewReader(nil)) },
+		"ExecCreate": func() error {
+			_, err := c.ExecCreate(ctx, id, dockerclient.ExecConfig{Cmd: []string{"true"}})
+			return err
+		},
+		"ExecStartTo": func() error { return c.ExecStartTo(ctx, execID, nil, nil) },
+		"ExecInspect": func() error { _, err := c.ExecInspect(ctx, execID); return err },
+		"Exec":        func() error { _, err := c.Exec(ctx, id, "true"); return err },
+	}
+	for name, check := range checks {
+		if err := check(); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s with a cancelled context must return context.Canceled, got %v", name, err)
+		}
+	}
+	info, err := c.ContainerInspect(live, id)
+	if err != nil || !info.State.Running {
+		t.Errorf("a refused call must leave the running container as it was, got %+v, %v", info.State, err)
+	}
+	if _, err := c.ContainerInspect(live, "dbtest-cancelled"); !dockerclient.IsNotFound(err) {
+		t.Errorf("a refused create must not create the container, got %v", err)
+	}
 }
 
 // TestVolume is the named volume the conformance suite mounts. A double
@@ -380,8 +569,13 @@ func conformanceExec(t testing.TB, c dockerclient.Client) {
 	if err != nil {
 		t.Fatalf("running a command in %s: %v", id, err)
 	}
-	if res.ExitCode != 0 {
-		t.Errorf("a successful command must report exit code 0, got %+v", res)
+	if res.ExitCode != 0 || res.Stdout != TestExecStdout || res.Stderr != TestExecStderr {
+		t.Errorf("a successful command must report exit code 0 and what it wrote to stdout and stderr: want %q and %q, got %+v",
+			TestExecStdout, TestExecStderr, res)
+	}
+	failed, err := c.Exec(ctx, id, TestFailingCommand)
+	if err != nil || failed.ExitCode != TestFailingExitCode {
+		t.Errorf("a failing command must report its exit code, not an error: want %d, got %+v, %v", TestFailingExitCode, failed, err)
 	}
 
 	execID, err := c.ExecCreate(ctx, id, dockerclient.ExecConfig{Cmd: []string{"echo", "streamed"}})
@@ -398,6 +592,10 @@ func conformanceExec(t testing.TB, c dockerclient.Client) {
 	}
 	if ins.Running {
 		t.Error("an exec must not report Running once its output stream has closed")
+	}
+	if stdout.String() != TestExecStdout || stderr.String() != TestExecStderr {
+		t.Errorf("a streamed exec must write each stream to its own writer: want %q and %q, got %q and %q",
+			TestExecStdout, TestExecStderr, stdout.String(), stderr.String())
 	}
 	if _, err := c.ExecInspect(ctx, "missing"); !dockerclient.IsNotFound(err) {
 		t.Errorf("inspecting an unknown exec must report ErrNotFound, got %v", err)

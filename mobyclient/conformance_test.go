@@ -78,6 +78,7 @@ func newConformanceClient(tb testing.TB) dockerclient.Client {
 	f := dockermock.NewFake()
 	f.ImageUser, f.Health = dockerclienttest.TestImageUser, dockerclienttest.TestImageHealth
 	f.Log, f.ErrLog = dockerclienttest.TestContainerLog, dockerclienttest.TestContainerErrLog
+	f.PullFunc, f.ExecFunc = dockerclienttest.TestPullFunc, dockerclienttest.TestExecFunc
 	d.ServeFake(f)
 	servePing(d)
 	serveNormalizedPull(d, f)

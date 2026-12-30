@@ -98,7 +98,7 @@ func (c *Client) ContainerLogsTo(ctx context.Context, id string, stdout, stderr 
 		return c.mapErr(http.MethodGet, "/containers/"+id+"/logs", err)
 	}
 	defer logs.Close()
-	return demux(stdout, stderr, logs)
+	return dockerclient.Demux(logs, stdout, stderr)
 }
 
 // ContainerTop lists the processes running inside a container.

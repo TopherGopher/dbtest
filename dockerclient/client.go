@@ -265,8 +265,27 @@ type File struct {
 	// Mode holds the unix permission bits (for example 0o644); 0 means
 	// 0o644. Only permission bits are accepted: type bits such as fs.ModeDir
 	// and the setuid, setgid and sticky bits are rejected.
-	Mode    fs.FileMode
+	Mode fs.FileMode
+	// Content is the file's bytes. Set Content or Reader, not both. For an
+	// empty file, leave Reader nil and Content empty.
 	Content []byte
+	// Reader supplies the file's bytes as a stream, so a large file need not
+	// be held in memory: pass an *os.File or a *bytes.Buffer as Reader. It is
+	// read once, from where it is now, so a copy that has started reading it
+	// cannot be retried.
+	//
+	// A tar header holds the size before the content, so the size is the
+	// first of these that applies: a non-zero Size; the reader's Len()
+	// method (*bytes.Buffer, *bytes.Reader, *strings.Reader); the rest of a
+	// regular file, from its Stat() size less its current offset. A file
+	// that cannot Seek is taken to be at offset 0. Any other reader needs
+	// Size.
+	Reader io.Reader
+	// Size is the exact number of bytes Reader yields. A non-zero Size wins
+	// over Len() and Stat(). Leave it 0 when the reader can report its own
+	// size. A reader that yields more or fewer bytes makes the copy fail with
+	// a *StreamError.
+	Size int64
 }
 
 // ExecConfig describes a command to run inside a container. stdout and

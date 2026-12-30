@@ -1,16 +1,12 @@
 package dockerapi
 
 import (
-	"archive/tar"
 	"bufio"
-	"bytes"
 	"errors"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
-	"path"
 	"strconv"
 	"strings"
 	"testing"
@@ -93,40 +89,6 @@ func FuzzCompareVersions(f *testing.F) {
 	})
 }
 
-func FuzzDemux(f *testing.F) {
-	// Well-formed frames, a truncated frame, an unknown stream type and a
-	// daemon error frame.
-	f.Add(append(fuzzFrame(1, "hello"), fuzzFrame(2, "warn")...))
-	f.Add(fuzzFrame(1, "hello")[:10])
-	f.Add(fuzzFrame(7, "??"))
-	f.Add(fuzzFrame(3, "container is not running"))
-	f.Add([]byte{})
-	f.Add([]byte{1, 0, 0, 0, 255, 255, 255, 255}) // a header claiming 4 GiB
-	f.Fuzz(func(t *testing.T, stream []byte) {
-		var out, errOut bytes.Buffer
-		err := demux(bytes.NewReader(stream), &out, &errOut)
-		if err != nil && !errors.Is(err, ErrStream) {
-			t.Fatalf("demux returned %v, which does not match ErrStream", err)
-		}
-		// A frame header must never make the decoder produce or buffer more
-		// than the bytes it was given.
-		if total := out.Len() + errOut.Len(); total > len(stream) {
-			t.Fatalf("demux wrote %d bytes from a %d byte stream", total, len(stream))
-		}
-	})
-}
-
-// fuzzFrame builds one multiplexed stream frame for the seed corpus.
-func fuzzFrame(stream byte, payload string) []byte {
-	hdr := make([]byte, 8)
-	hdr[0] = stream
-	hdr[4] = byte(len(payload) >> 24)
-	hdr[5] = byte(len(payload) >> 16)
-	hdr[6] = byte(len(payload) >> 8)
-	hdr[7] = byte(len(payload))
-	return append(hdr, payload...)
-}
-
 func FuzzDrainPullStream(f *testing.F) {
 	f.Add(`{"status":"Downloading"}` + "\n")
 	f.Add(`{"error":"manifest unknown"}` + "\n")
@@ -138,65 +100,6 @@ func FuzzDrainPullStream(f *testing.F) {
 		err := drainPullStream(bufio.NewScanner(strings.NewReader(stream)), "mongo:8")
 		if err != nil && !errors.Is(err, ErrPull) {
 			t.Fatalf("drainPullStream returned %v, which does not match ErrPull", err)
-		}
-	})
-}
-
-func FuzzValidateAndWriteTar(f *testing.F) {
-	for _, seed := range []struct {
-		name string
-		mode uint32
-		body string
-	}{
-		{"ca.pem", 0o644, "ca"},
-		{"mongo-tls/server.pem", 0o600, "cert"},
-		{"../escape", 0o644, "x"},
-		{"/absolute", 0o644, "x"},
-		{"", 0o644, ""},
-		{"a/../../b", 0o644, "x"},
-		{"dir/", 0o755, ""},
-		{"ok", uint32(fs.ModeDir | 0o755), "x"},
-		// Regression found by this target: a name archive/tar cannot encode
-		// used to pass validation and fail later, mid-upload.
-		{"\x00", 0o644, "0"},
-		{"ca\npem", 0o644, "x"},
-	} {
-		f.Add(seed.name, seed.mode, seed.body)
-	}
-	f.Fuzz(func(t *testing.T, name string, mode uint32, body string) {
-		files := []File{{Name: name, Mode: fs.FileMode(mode), Content: []byte(body)}}
-		if err := validateFiles(files); err != nil {
-			if !errors.Is(err, ErrInvalidArgument) {
-				t.Fatalf("validateFiles(%q) failed with %v, which does not match ErrInvalidArgument", name, err)
-			}
-			return
-		}
-		var buf bytes.Buffer
-		if err := writeTar(&buf, files); err != nil {
-			t.Fatalf("writeTar rejected the file %q that validateFiles accepted: %v", name, err)
-		}
-		// Whatever the caller passed, the archive must read back cleanly and
-		// must not be able to place a file outside the destination
-		// directory once the daemon extracts it.
-		tr := tar.NewReader(&buf)
-		for {
-			hdr, err := tr.Next()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				t.Fatalf("the archive built from %q is not readable: %v", name, err)
-			}
-			if path.IsAbs(hdr.Name) {
-				t.Fatalf("archive entry %q from input %q is absolute", hdr.Name, name)
-			}
-			joined := path.Join("/dest", hdr.Name)
-			if !strings.HasPrefix(joined, "/dest/") {
-				t.Fatalf("archive entry %q from input %q escapes the destination as %q", hdr.Name, name, joined)
-			}
-			if _, err := io.Copy(io.Discard, tr); err != nil {
-				t.Fatalf("reading entry %q back: %v", hdr.Name, err)
-			}
 		}
 	})
 }
