@@ -36,10 +36,13 @@ func (d *Database) Name() string { return d.name }
 
 // URI returns the instance's connection string, changed to name the test's
 // database, for code that takes a connection string. It keeps the form the
-// instance was given: a URL or a keyword/value string. It holds the
-// password if the instance's connection string does, so keep it out of
-// logs. A password pgx found in PGPASSWORD or ~/.pgpass is not in it.
-func (d *Database) URI() string { return withDatabase(d.config.ConnString(), d.name) }
+// instance was given: a URL or a keyword/value string. Any pgxpool setting
+// is removed. It holds the password if the instance's connection string
+// does, so keep it out of logs. A password pgx found in PGPASSWORD or
+// ~/.pgpass is not in it.
+func (d *Database) URI() string {
+	return withDatabase(withoutPoolSettings(d.config.ConnString()), d.name)
+}
 
 // DatabaseFor creates a database that only this test uses, and drops it when
 // the test ends. It is for tests that share a server, such as one started in

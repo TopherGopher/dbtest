@@ -265,3 +265,21 @@ func TestIntegrationDatabaseURIConnectsToTheTestsDatabase(t *testing.T) {
 		})
 	}
 }
+
+func TestIntegrationURIConnectsWithoutPoolSettings(t *testing.T) {
+	ctx := context.Background()
+	server := pgtest.Run(t)
+	// Attach with a URI that holds a pgxpool setting, as an application's
+	// DATABASE_URL may. URI() must drop it, or pgx.Connect refuses the string.
+	u, err := url.Parse(server.URI())
+	require.NoError(t, err, "the instance's URI is a URL")
+	query := u.Query()
+	query.Set("pool_max_conns", "4")
+	u.RawQuery = query.Encode()
+	inst := attach(t, u.String())
+	conn, err := pgx.Connect(ctx, inst.URI())
+	require.NoError(t, err, "a client other than pgxpool connects with the URI")
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	var one int
+	require.NoError(t, conn.QueryRow(ctx, "SELECT 1").Scan(&one), "the connection works")
+}
